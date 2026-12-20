@@ -4,6 +4,7 @@
  */
 
 import {
+  ALLOW_DEV_UNLOCK_ALL,
   CITY_2X2_SPRITE_KEYS,
   CITY_3X3_SPRITE_KEYS,
   DISTRICT_TYPES,
@@ -171,7 +172,7 @@ export function getNextScenarioId(currentId) {
 
 export function isEndlessUnlocked(progression) {
   if (!progression) return false;
-  if (progression.devUnlockAll === true) return true;
+  if (ALLOW_DEV_UNLOCK_ALL && progression.devUnlockAll === true) return true;
   const done = new Set(Array.isArray(progression.completedScenarios) ? progression.completedScenarios : []);
   return CAMPAIGN_SCENARIO_IDS.every((id) => done.has(id));
 }

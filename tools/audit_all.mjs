@@ -85,13 +85,23 @@ function recordPass(section, detail) {
   placement.setBuildingsCatalog(buildingsJson);
   scenarios.setScenariosData(scenariosJson);
 
-  // Verify PWA manifest fields, landscape lock & AndroidManifest screenOrientation
+  // Verify PWA manifest fields, Dawah title, landscape lock & AndroidManifest screenOrientation
+  assert.equal(pwaManifest.name, 'Dawah');
+  assert.equal(pwaManifest.short_name, 'Dawah');
+  assert.equal(webManifest.name, 'Dawah');
+  assert.equal(webManifest.short_name, 'Dawah');
   assert.equal(pwaManifest.display, 'standalone');
   assert.equal(pwaManifest.orientation, 'landscape');
   assert.equal(webManifest.orientation, 'landscape');
   assert.equal(pwaManifest.theme_color, '#1b5e4a');
   assert.equal(pwaManifest.background_color, '#162026');
   assert.ok(androidManifest.includes('android:screenOrientation="sensorLandscape"'), 'AndroidManifest must enforce sensorLandscape');
+
+  const capCfg = JSON.parse(fs.readFileSync(path.join(ROOT, 'capacitor.config.json'), 'utf8'));
+  assert.equal(capCfg.appName, 'Dawah');
+  const stringsXml = fs.readFileSync(path.join(ROOT, 'android/app/src/main/res/values/strings.xml'), 'utf8');
+  assert.ok(stringsXml.includes('<string name="app_name">Dawah</string>'));
+  assert.ok(stringsXml.includes('<string name="title_activity_main">Dawah</string>'));
 
   assert.deepEqual(readPngDimensions(path.join(WWW, 'favicon.png')), { width: 64, height: 64 });
   assert.deepEqual(readPngDimensions(path.join(WWW, 'assets/icon-192.png')), { width: 192, height: 192 });
@@ -236,9 +246,10 @@ function recordPass(section, detail) {
   assert.ok(indexHtml.includes('id="btn-menu-credits"'), 'Settings Credits button missing');
   const emailRe = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/;
   assert.equal(emailRe.test(indexHtml), false, 'Personal email must NOT appear in index.html');
-  assert.equal(/jubayer|ovi065/i.test(indexHtml), false, 'Personal name/username must NOT appear in index.html');
+  assert.equal(/<meta\s+name=["']author["']/i.test(indexHtml), false, 'Personal author meta tag must NOT appear in index.html');
   const i18nSrc = fs.readFileSync(path.join(WWW, 'js/i18n.js'), 'utf8');
-  assert.equal(/jubayer|ovi065/i.test(i18nSrc), false, 'Personal name/username must NOT appear in i18n.js');
+  assert.equal(emailRe.test(i18nSrc), false, 'Personal email must NOT appear in i18n.js');
+  assert.ok(/anonymous/i.test(i18nSrc) && /Fi Sabilillah/i.test(i18nSrc), 'Anonymous Fi Sabilillah attribution required in i18n.js');
 
   for (const [k, svg] of Object.entries(ICONS)) {
     assert.ok(svg.startsWith('<svg') && svg.endsWith('</svg>'), `Malformed SVG icon: ${k}`);
@@ -1552,7 +1563,7 @@ function findOpenSpots(scene, size, count = 1) {
   assert.ok(html.includes('credits.s3Item6'), 'Credits modal must include credits.s3Item6');
 
   const swText = fs.readFileSync(path.join(WWW, 'sw.js'), 'utf8');
-  assert.ok(swText.includes("const CACHE_NAME = 'icdt-pwa-v2.4.0';"), 'sw.js must use v2.4.0 cache name');
+  assert.ok(swText.includes("const CACHE_NAME = 'icdt-pwa-v2.4.1';"), 'sw.js must use v2.4.1 cache name');
   assert.ok(swText.includes("'./vendor/pixi.min.js'"), 'sw.js must precache ./vendor/pixi.min.js');
 
   // Zero external CDN URLs anywhere in www/
@@ -1577,7 +1588,8 @@ function findOpenSpots(scene, size, count = 1) {
   assert.ok(rendererSrc.includes('app.init('), 'Must initialize via PixiJS v8 async app.init()');
   assert.ok(rendererSrc.includes('webglcontextlost'), 'Must handle webglcontextlost');
   assert.ok(rendererSrc.includes('webglcontextrestored'), 'Must handle webglcontextrestored');
-  assert.ok(rendererSrc.includes('PIXI.RenderTexture.create'), 'Must bake static terrain chunks into RenderTexture');
+  assert.equal(rendererSrc.includes('cacheAsTexture'), false, 'Must not use fragile cacheAsTexture chunk bakes');
+  assert.ok(rendererSrc.includes('computeVisibleGridBounds'), 'Must use 4-corner isometric frustum culling');
   assert.ok(rendererSrc.includes('CHUNK_SIZE = 8'), 'Must use 8x8 terrain chunks');
   assert.ok(rendererSrc.includes("blendMode = 'add'"), 'Must use additive blending for night glow pool');
   assert.ok(rendererSrc.includes('this.weatherLayer'), 'Weather layer must live inside worldContainer');
@@ -1595,20 +1607,25 @@ function findOpenSpots(scene, size, count = 1) {
   assert.ok(i18n.t('credits.s3Item1', null, 'en').includes('PixiJS v8') && i18n.t('credits.s3Item1', null, 'en').includes('MIT'));
   assert.ok(i18n.t('credits.s3Item1', null, 'bn').includes('PixiJS v8') && i18n.t('credits.s3Item1', null, 'bn').includes('MIT'));
 
-  // Verify v2.4.0 version consistency across project files
+  // Verify v2.4.1 version consistency, Dawah/দাওয়াহ title & clean version badge (no dev/Landscape Edition labels)
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
   const gradle = fs.readFileSync(path.join(ROOT, 'android/app/build.gradle'), 'utf8');
-  assert.equal(pkg.version, '2.4.0');
-  assert.equal(config.GAME_VERSION, '2.4.0');
-  assert.ok(i18n.t('app.versionTag', null, 'en').includes('v2.4.0'));
-  assert.ok(i18n.t('app.versionTag', null, 'bn').includes('v2.4.0'));
-  assert.ok(gradle.includes('versionName "2.4.0"'));
+  assert.equal(pkg.version, '2.4.1');
+  assert.equal(config.GAME_VERSION, '2.4.1');
+  assert.equal(config.ALLOW_DEV_UNLOCK_ALL, true);
+  assert.equal(i18n.t('app.title', null, 'en'), 'Dawah');
+  assert.equal(i18n.t('app.title', null, 'bn'), 'দাওয়াহ');
+  assert.equal(i18n.t('app.versionTag', null, 'en'), 'v2.4.1');
+  assert.equal(i18n.t('app.versionTag', null, 'bn'), 'v2.4.1');
+  assert.equal(i18n.t('settings.devUnlock', null, 'en'), 'Unlock All Scenarios');
+  assert.equal(i18n.t('settings.devUnlock', null, 'bn'), 'সব সিনারিও আনলক');
+  assert.ok(gradle.includes('versionName "2.4.1"'));
 
-  recordPass('7. PixiJS v8 WebGL Offline, GPU Chunks & Dirty-Checked HUD', 'Verified offline www/vendor/pixi.min.js, zero CDN URLs, zero v7 APIs, 8x8 RenderTexture chunks, context loss recovery, buildWaterTile fix, _hudCache dirty-checking, Credits, and v2.4.0 parity.');
+  recordPass('7. PixiJS v8 WebGL Offline, GPU Chunks & v2.4.1 Dawah Polish', 'Verified offline www/vendor/pixi.min.js, zero CDN URLs, zero v7 APIs, 8x8 batched chunks, 4-corner frustum culling, context loss recovery, _hudCache dirty-checking, Credits, and Dawah v2.4.1 parity.');
 }
 
 console.log('\n============================================================');
-console.log('ISLAMIC COMMUNITY & DAWAH TYCOON — FULL E2E AUDIT REPORT');
+console.log('DAWAH v2.4.1 — FULL E2E AUDIT REPORT');
 console.log('============================================================');
 for (const r of results) {
   console.log(`[PASS] ${r.section}\n       ${r.detail}`);

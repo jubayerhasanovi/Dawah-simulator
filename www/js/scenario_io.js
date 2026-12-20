@@ -689,7 +689,7 @@ export function importScenarioFromJson(jsonText, spriteManifest = null) {
     return {
       ok: false,
       scenario: null,
-      errors: ['Unrecognized JSON file: missing Dawah Tycoon scenario header or map definition.'],
+      errors: ['Unrecognized JSON file: missing Dawah scenario header or map definition.'],
       warnings: [],
       stats: null,
     };
@@ -729,7 +729,7 @@ export async function shareNativeUri(uri, scenario = null) {
   if (!native?.Share || typeof native.Share.share !== 'function') {
     return { shared: false, error: 'Native Share plugin unavailable.' };
   }
-  const title = scenario?.title?.en || scenario?.title?.bn || 'Dawah Tycoon Scenario';
+  const title = scenario?.title?.en || scenario?.title?.bn || 'Dawah Scenario';
   try {
     await native.Share.share({
       title,
@@ -818,7 +818,7 @@ export async function downloadScenarioFile(scenario) {
 
 export async function shareScenarioFile(scenario) {
   const { json, filename } = exportScenarioToJson(scenario);
-  const title = scenario?.title?.en || scenario?.title?.bn || 'Dawah Tycoon Scenario';
+  const title = scenario?.title?.en || scenario?.title?.bn || 'Dawah Scenario';
   const native = getNativeCapacitorPlugins();
 
   // Native Capacitor Android path: write <sanitized_title>.dawah.json to Directory.Cache

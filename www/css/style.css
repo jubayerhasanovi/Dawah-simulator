@@ -643,12 +643,16 @@ html[data-lang="bn"] body {
   overflow: hidden;
   width: 100%;
   height: 100%;
+  background: transparent;
 }
 
 #game-canvas {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
   display: block;
-  width: 100%;
-  height: 100%;
+  width: 100% !important;
+  height: 100% !important;
   touch-action: none;
   cursor: grab;
 }

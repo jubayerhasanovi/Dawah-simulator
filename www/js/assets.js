@@ -47,14 +47,25 @@ export function normalizeResolutionMode(mode) {
   return mode === RESOLUTION_MODES.RETRO ? RESOLUTION_MODES.RETRO : RESOLUTION_MODES.HD;
 }
 
-function loadImage(src) {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.decoding = 'async';
-    img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error(`Failed to load sprite image: ${src}`));
-    img.src = src;
+async function loadImage(src) {
+  const img = await new Promise((resolve, reject) => {
+    const el = new Image();
+    el.decoding = 'async';
+    el.onload = () => resolve(el);
+    el.onerror = () => reject(new Error(`Failed to load sprite image: ${src}`));
+    el.src = src;
   });
+  if (typeof img.decode === 'function') {
+    try {
+      await img.decode();
+    } catch {
+      // Image already loaded via onload; safe to proceed if dimensions are valid
+    }
+  }
+  if (!img.complete || !(img.naturalWidth > 0) || !(img.naturalHeight > 0)) {
+    throw new Error(`Decoded sprite image has invalid 0x0 dimensions: ${src}`);
+  }
+  return img;
 }
 
 function validateManifestStructure(manifest) {

@@ -297,11 +297,16 @@ function startScenarioSession(scenarioId, savedSnapshot = null, difficultyOverri
   sim.getState().rates = simulation.computeDailyRates(scene, sim.getState(), clock.getState());
   calendar.syncSceneFrames(scene, clock.getState());
 
+  // Unhide #game-shell FIRST so #viewport-stage has real non-zero clientWidth/clientHeight
+  // before resizing WebGL and centering the camera on the scenario map.
+  ui.hideMainMenu();
+  ui.closeAllModals();
+  ui.closeInspectSheet();
+
   if (renderer) {
-    renderer.resize();
-    renderer.clearFloatingPopups();
-    renderer.setMapSize(scene.width, scene.height);
-    if (savedSnapshot?.camera && typeof savedSnapshot.camera.x === 'number') {
+    const hasSavedCam = Boolean(savedSnapshot?.camera && typeof savedSnapshot.camera.x === 'number');
+    renderer.prepareScene(scene, { center: !hasSavedCam });
+    if (hasSavedCam) {
       const savedScale = config.getResolutionTileMetrics(
         savedSnapshot.camera.resolutionMode || config.RESOLUTION_MODES.RETRO
       ).scale;
@@ -313,8 +318,9 @@ function startScenarioSession(scenarioId, savedSnapshot = null, difficultyOverri
         renderer.setZoomIndex(savedSnapshot.camera.zoomIndex);
       }
       renderer.clampCamera();
-    } else {
-      renderer.centerOnMap();
+      if (renderer.ready) {
+        renderer.render(scene, performance.now(), 0);
+      }
     }
   }
 
@@ -325,9 +331,6 @@ function startScenarioSession(scenarioId, savedSnapshot = null, difficultyOverri
     window.__ICDT__.bank = bank;
   }
 
-  ui.hideMainMenu();
-  ui.closeAllModals();
-  ui.closeInspectSheet();
   clearBuildSelection();
 
   const ctx = getUIContext();
@@ -983,6 +986,7 @@ async function boot() {
         ui.refreshAllVisible(getUIContext());
       },
       onToggleDevUnlock: () => {
+        if (!config.ALLOW_DEV_UNLOCK_ALL) return;
         progression = storage.setDevUnlockAll(!progression.devUnlockAll);
         ui.refreshAllVisible(getUIContext());
       },

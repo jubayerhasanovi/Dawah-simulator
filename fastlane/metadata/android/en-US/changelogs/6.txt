@@ -1,0 +1,5 @@
+v2.4.1
+• Renamed app to Dawah (দাওয়াহ) across Android, PWA, and bilingual menus.
+• Fixed PixiJS v8 WebGL startup and viewport rendering for instant crisp isometric maps across all 11 scenarios and the Custom Scenario Builder.
+• Improved 4-corner isometric frustum culling, camera centering, and HD/Retro texture loading.
+• Added public offline Privacy Policy and store metadata.

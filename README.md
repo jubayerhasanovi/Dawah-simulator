@@ -1,4 +1,4 @@
-# Islamic Community & Dawah Tycoon (`v2.4.0`)
+# Dawah (`দাওয়াহ`) — `v2.4.1`
 
 A 16-bit isometric **halal Islamic community, masjid, charity (*khidmah*), *waqf*, and *dawah* strategy simulation** built with a GPU-accelerated **PixiJS v8 WebGL** renderer and packaged for Android via **Capacitor** — completely offline, open source, and free.
 
@@ -8,28 +8,30 @@ A 16-bit isometric **halal Islamic community, masjid, charity (*khidmah*), *waqf
 
 ## Core Ethical Pillars
 
-- **Zero *Tasweer*** — No humans, animals, birds, fish, faces, silhouettes, or statues anywhere in sprites, SVG icons, or procedural canvas rendering. No graveyards/cemeteries anywhere.
+- **Zero *Tasweer*** — No humans, animals, birds, fish, insects, faces, eyes, silhouettes, or statues anywhere in sprites, SVG icons, or procedural canvas rendering. No graveyards/cemeteries anywhere.
 - **Zero Music** — No music files, no `OscillatorNode`, and no pitched audio. Only optional real-time procedural Web Audio **non-musical physical Foley SFX** and an independent **Ambient Rain** toggle.
 - **Zero *Riba* & Zero Ads** — Non-commercial *Fi Sabilillah* ethos. Emergency and voluntary financing uses strictly **0%-interest *Qard al-Hasan*** (exact principal repayment, zero markup, zero late fees).
-- **Complete Anonymity** — Maintained under `"Islamic Community Dawah Tycoon Contributors"` with no personal names, emails, or trackers.
+- **Complete Anonymity** — Maintained under **"Dawah Contributors"** with no personal names, emails, or trackers.
 
 ---
 
-## Features (`v2.4.0`)
+## Features (`v2.4.1`)
 
-- **PixiJS v8 WebGL GPU Engine (100% Offline):** Bundled locally in `www/vendor/pixi.min.js` with zero external CDN calls, nearest-neighbor pixel filtering, shared `TextureSource` slicing, `8×8` chunked `RenderTexture` static terrain baking, viewport frustum culling, cached topological depth sorting, pooled additive night amber streetlamp/window glows, and world-space pixel weather locked on pause.
+- **PixiJS v8 WebGL GPU Engine (100% Offline):** Bundled locally in `www/vendor/pixi.min.js` with zero external CDN calls, nearest-neighbor pixel filtering, validated decoded `ImageSource` / `CanvasSource` uploads, `8×8` batched static terrain chunk containers, 4-corner isometric viewport frustum culling, cached topological depth sorting, pooled additive night amber streetlamp/window glows, and world-space pixel weather locked on pause.
 - **71 Dual-Resolution Pixel-Art Sprites:** Instant live toggle between **HD (`2×`, `128×64` base)** and **Retro (`1×`, `64×32` base)** (`59` × 4-frame `[construction, day, night, busy]` + `12` × 2-frame `[day, night]` nature & landmark strips).
 - **Coastal `sea` Terrain & Living Roads:** Auto-connecting deep coastal water with animated shoreline foam, river-mouth blending, ocean cross-section cutaway slabs on map borders, road-over-canal/sea auto-bridges, curb-offset streetlamps, and animated 4-way intersection traffic lights.
-- **Full Bilingual Parity (`EN` / `$` & `বাংলা` / `৳`):** Complete English and Bangla localization with South Asian *lakh*/*crore* grouping and Bangla digits.
+- **Full Bilingual Parity (`EN` / `$` & `বাংলা` / `৳`):** Complete English (`Dawah`) and Bangla (`দাওয়াহ`) localization with South Asian *lakh*/*crore* grouping and Bangla digits.
 - **Campaign, Tutorial & Sandbox:** Interactive 6-step **Scenario 0 Tutorial**, **Scenarios 1–10**, and unlockable **Endless Sandbox** with a 40-second day clock (20s Morning + 20s Night at `1×`), scaled 1–10 day construction, **Popularity** (`জনপ্রিয়তা`), **Trust** (`আস্থা`), **100% Ikhlas** discount unlock, and **Dual Muslim** coupled simulation math.
 - **4-Tab Custom Scenario Builder:** Paint terrains (including **Sea** with auto-bridges), stamp all **71 sprites** (with **Nature & Coast** filter tab), configure starting stats, victory goals, and declarative zero-`eval` `WHEN → THEN` logic rules, and share via lossless `.dawah.json` files or `DAWAH1:` Share Codes.
 - **Open Corner-HUD & Landscape UI:** Four floating corner clusters, a single expandable bottom-right **Build** (`🔨`) button, dirty-checked HUD DOM updates, and a zero-scroll 2-column landscape Main Menu.
 
 ---
 
-## Licensing (F-Droid Friendly, Dual License)
+## Documentation, Privacy & Licensing (Google Play & F-Droid Ready)
 
-- **Source Code:** GNU General Public License v3.0 (**`GPL-3.0`**) — see [`LICENSE`](./LICENSE).
+- **Privacy Policy:** [`PRIVACY.md`](./PRIVACY.md) — 100% offline, zero data collection, zero analytics, zero ads.
+- **Store Metadata:** [`STORE_LISTING.md`](./STORE_LISTING.md) & [`fastlane/metadata/android/`](./fastlane/metadata/android/) (`en-US` & `bn-BD`).
+- **Source Code License:** GNU General Public License v3.0 (**`GPL-3.0`**) — see [`LICENSE`](./LICENSE).
 - **Sprites, Data & Bilingual Text:** Creative Commons Attribution-ShareAlike 4.0 International (**`CC BY-SA 4.0`**) — see [`LICENSE-ASSETS.md`](./LICENSE-ASSETS.md).
 - **Third-Party Runtime Libraries:**
   - **PixiJS v8** (`www/vendor/pixi.min.js`) — MIT License
@@ -37,7 +39,7 @@ A 16-bit isometric **halal Islamic community, masjid, charity (*khidmah*), *waqf
 
 ---
 
-## Run Locally (Web / PWA)
+## Run Locally (Web / PWA on Port `3000`)
 
 ```bash
 npm install
@@ -45,11 +47,11 @@ npm run audit:game
 npm run serve
 ```
 
-Then open `http://127.0.0.1:8080/` in a browser (landscape orientation recommended).
+Then open `http://localhost:3000/` in a browser (landscape orientation recommended).
 
 ---
 
-## Build Android APK (Capacitor)
+## Build Android APK / AAB (Capacitor)
 
 Requires **Node.js 20+**, **JDK 21**, and the **Android SDK** (`ANDROID_HOME` set, or `android/local.properties` pointing to your SDK directory).
 
@@ -62,5 +64,3 @@ cd android
 chmod +x ./gradlew
 ./gradlew assembleDebug --no-daemon
 ```
-
-The compiled debug APK is output to `android/app/build/outputs/apk/debug/app-debug.apk`.

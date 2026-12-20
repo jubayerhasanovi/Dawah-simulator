@@ -156,10 +156,10 @@ export function formatPercent(value, options = {}) {
 
 const EN = {
   // App & Meta
-  'app.title': 'Islamic Community & Dawah Tycoon',
-  'app.shortTitle': 'Dawah Tycoon',
+  'app.title': 'Dawah',
+  'app.shortTitle': 'Dawah',
   'app.subtitle': '16-Bit Halal Community & Waqf Strategy',
-  'app.versionTag': 'v2.4.0 • Landscape Edition',
+  'app.versionTag': 'v2.4.1',
   'app.loading': 'Loading 71 sprite strips...',
   'app.loadingReady': 'All 71 dual-res sprites & translations verified',
   'app.bootBanner': 'Step 1 Foundation — Sprite Atlas & Bilingual Engine Check',
@@ -243,7 +243,7 @@ const EN = {
   'settings.rainOff': 'Ambient Rain Sound: Off',
   'settings.weatherOn': 'Weather Visuals: On',
   'settings.weatherOff': 'Weather Visuals: Off',
-  'settings.devUnlock': 'Developer Test: Unlock All 10 Scenarios & Endless',
+  'settings.devUnlock': 'Unlock All Scenarios',
   'settings.on': 'On',
   'settings.off': 'Off',
 
@@ -704,7 +704,7 @@ const EN = {
   'scenario.completedBadge': 'Completed',
   'scenario.activeBadge': 'Active',
   'scenario.lockedBadge': 'Locked',
-  'scenario.endlessRuleNote': 'Endless Sandbox unlocks after completing Scenarios 1–10 (or via Settings -> Advanced Dev Unlock).',
+  'scenario.endlessRuleNote': 'Endless Sandbox unlocks after completing Scenarios 1–10.',
   'scenario.goalsBtn': 'Goals',
   'scenario.goalsModalTitle': 'Scenario Objectives & Progress',
   'scenario.milestonesHeading': 'Victory Milestones',
@@ -740,7 +740,7 @@ const EN = {
   'outcome.failTimeTitle': 'Time Limit Reached',
   'outcome.failTimeDesc': 'The scenario deadline elapsed before all milestone goals were completed.',
 
-  'settings.advancedTitle': 'Advanced & Testing',
+  'settings.advancedTitle': 'Data & Progression',
   'pause.autoSaved': 'Auto-saved at Morning/Night.',
 
   // Guided-Mode Community Pulse Advisor Messages
@@ -803,7 +803,7 @@ const EN = {
   'menu.endlessReady': 'Unlocked — Ready to Play',
   'menu.chooseDifficulty': 'Choose Difficulty Mode',
   'menu.districtsLabel': 'Districts',
-  'menu.downloadApk': 'Download Android APK (v2.4.0)',
+  'menu.downloadApk': 'Download Android APK (v2.4.1)',
 
   'hud.goalsShort': 'Goals {done}/{total}',
   'hud.goalsEndless': 'Endless',
@@ -855,7 +855,7 @@ const EN = {
   'orientation.title': 'Please Rotate Your Device to Landscape',
   'orientation.desc': 'This city-builder is designed for wide landscape view.',
   'tutorial.welcomeTitle': 'Welcome — First Steps of Khidmah',
-  'tutorial.welcomeDesc': 'New to Islamic Community & Dawah Tycoon? Play our quick 6-step interactive walkthrough on a cozy mofussil town map to learn service, leasing, Waqf, and ethics.',
+  'tutorial.welcomeDesc': 'New to Dawah? Play our quick 6-step interactive walkthrough on a cozy mofussil town map to learn service, leasing, Waqf, and ethics.',
   'tutorial.welcomeMenu': 'Main Menu',
   'tutorial.skipToS1': 'Skip to Scenario 1',
   'tutorial.startBtn': 'Start Tutorial (Scenario 0)',
@@ -1030,16 +1030,16 @@ const EN = {
   'io.chooseFileBtn': 'Choose .dawah.json File',
   'io.nativeSavedToast': 'Saved {filename} ({dir})!',
   'io.nativeShareBtn': 'Share Saved File',
-  'io.shareDialogTitle': 'Share Dawah Tycoon Scenario',
+  'io.shareDialogTitle': 'Share Dawah Scenario',
   'io.importEmptyErr': 'Paste a Share Code or choose a .dawah.json file first.',
 };
 
 const BN = {
   // App & Meta
-  'app.title': 'ইসলামিক কমিউনিটি ও দাওয়াহ টাইকুন',
-  'app.shortTitle': 'দাওয়াহ টাইকুন',
+  'app.title': 'দাওয়াহ',
+  'app.shortTitle': 'দাওয়াহ',
   'app.subtitle': '১৬-বিট হালাল কমিউনিটি ও ওয়াকফ কৌশলগত গেম',
-  'app.versionTag': 'v2.4.0 • ল্যান্ডস্কেপ সংস্করণ',
+  'app.versionTag': 'v2.4.1',
   'app.loading': '৭১টি স্প্রাইট স্ট্রিপ লোড হচ্ছে...',
   'app.loadingReady': 'সব ৭১টি ডুয়াল-রেজ স্প্রাইট ও অনুবাদ যাচাই সম্পন্ন',
   'app.bootBanner': 'ধাপ ১ ভিত্তি — স্প্রাইট অ্যাটলাস ও দ্বিভাষিক ইঞ্জিন যাচাই',
@@ -1123,7 +1123,7 @@ const BN = {
   'settings.rainOff': 'বৃষ্টির শব্দ: বন্ধ',
   'settings.weatherOn': 'আবহাওয়া দৃশ্য: চালু',
   'settings.weatherOff': 'আবহাওয়া দৃশ্য: বন্ধ',
-  'settings.devUnlock': 'ডেভেলপার টেস্ট: সব ১০টি সিনারিও ও অন্তহীন মোড খুলুন',
+  'settings.devUnlock': 'সব সিনারিও আনলক',
   'settings.on': 'চালু',
   'settings.off': 'বন্ধ',
 
@@ -1584,7 +1584,7 @@ const BN = {
   'scenario.completedBadge': 'সম্পন্ন',
   'scenario.activeBadge': 'চলমান',
   'scenario.lockedBadge': 'তালাবদ্ধ',
-  'scenario.endlessRuleNote': 'অন্তহীন স্যান্ডবক্স আনলক করতে সিনারিও ১–১০ সম্পন্ন করুন (অথবা সেটিংস -> অ্যাডভান্সড টেস্ট অপশন ব্যবহার করুন)।',
+  'scenario.endlessRuleNote': 'অন্তহীন স্যান্ডবক্স আনলক করতে সিনারিও ১–১০ সম্পন্ন করুন।',
   'scenario.goalsBtn': 'লক্ষ্য',
   'scenario.goalsModalTitle': 'সিনারিওর লক্ষ্যমাত্রা ও অগ্রগতি',
   'scenario.milestonesHeading': 'বিজয়ের মাইলফলক',
@@ -1620,7 +1620,7 @@ const BN = {
   'outcome.failTimeTitle': 'সময়সীমা শেষ হয়েছে',
   'outcome.failTimeDesc': 'নির্ধারিত দিনের মধ্যে সব লক্ষ্যমাত্রা পূরণ হয়নি।',
 
-  'settings.advancedTitle': 'অ্যাডভান্সড ও টেস্টিং',
+  'settings.advancedTitle': 'ডেটা ও অগ্রগতি',
   'pause.autoSaved': 'সকাল/রাতে স্বয়ংক্রিয়ভাবে সংরক্ষিত হয়।',
 
   // Guided-Mode Community Pulse Advisor Messages
@@ -1683,7 +1683,7 @@ const BN = {
   'menu.endlessReady': 'আনলক হয়েছে — খেলার জন্য প্রস্তুত',
   'menu.chooseDifficulty': 'কঠিনতার ধরন নির্বাচন করুন',
   'menu.districtsLabel': 'এলাকাসমূহ',
-  'menu.downloadApk': 'অ্যান্ড্রয়েড APK ডাউনলোড (v2.4.0)',
+  'menu.downloadApk': 'অ্যান্ড্রয়েড APK ডাউনলোড (v2.4.1)',
 
   'hud.goalsShort': 'লক্ষ্য {done}/{total}',
   'hud.goalsEndless': 'অন্তহীন',
@@ -1735,7 +1735,7 @@ const BN = {
   'orientation.title': 'অনুগ্রহ করে ফোনটি আড়াআড়ি (Landscape) ধরুন',
   'orientation.desc': 'শহর নির্মাণ ও পরিচালনার জন্য ল্যান্ডস্কেপ মোড প্রযোজ্য।',
   'tutorial.welcomeTitle': 'স্বাগতম — খিদমতের প্রথম পাঠ',
-  'tutorial.welcomeDesc': 'ইসলামিক কমিউনিটি ও দাওয়াহ টাইকুনে নতুন? একটি মফস্বল শহরে ৬ ধাপের সহজ ইন্টারেক্টিভ পাঠ দিয়ে সেবা, ভাড়া, ওয়াকফ ও নীতি শিখুন।',
+  'tutorial.welcomeDesc': 'দাওয়াহ গেমে নতুন? একটি মফস্বল শহরে ৬ ধাপের সহজ ইন্টারেক্টিভ পাঠ দিয়ে সেবা, ভাড়া, ওয়াকফ ও নীতি শিখুন।',
   'tutorial.welcomeMenu': 'মূল মেনু',
   'tutorial.skipToS1': 'সিনারিও ১-এ যান',
   'tutorial.startBtn': 'টিউটোরিয়াল শুরু (সিনারিও ০)',
@@ -1910,7 +1910,7 @@ const BN = {
   'io.chooseFileBtn': '.dawah.json ফাইল বেছে নিন',
   'io.nativeSavedToast': '{filename} সংরক্ষিত হয়েছে ({dir})!',
   'io.nativeShareBtn': 'ফাইলটি শেয়ার করুন',
-  'io.shareDialogTitle': 'দাওয়াহ টাইকুন সিনারিও শেয়ার করুন',
+  'io.shareDialogTitle': 'দাওয়াহ সিনারিও শেয়ার করুন',
   'io.importEmptyErr': 'আগে একটি শেয়ার কোড পেস্ট করুন অথবা .dawah.json ফাইল নির্বাচন করুন।',
 };
 

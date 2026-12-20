@@ -280,9 +280,13 @@ export class ScenarioEditor {
     if (shell) shell.classList.remove('hidden');
 
     if (this.renderer && this.scene) {
-      this.renderer.resize();
-      this.renderer.setMapSize(this.scene.width, this.scene.height);
-      this.renderer.centerOnMap();
+      if (typeof this.renderer.prepareScene === 'function') {
+        this.renderer.prepareScene(this.scene, { center: true });
+      } else {
+        this.renderer.resize();
+        this.renderer.setMapSize(this.scene.width, this.scene.height);
+        this.renderer.centerOnMap();
+      }
     }
 
     this._refreshDynamicTabs();

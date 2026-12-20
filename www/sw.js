@@ -1,10 +1,10 @@
 /**
- * Offline Service Worker for Islamic Community & Dawah Tycoon (PWA).
+ * Offline Service Worker for Dawah (PWA).
  * Precaches all HTML, CSS, ES6 JS modules, JSON catalogs, icons, and all 71 dual-res sprite strips
  * for instant offline Android & PC play. Strictly zero audio assets.
  */
 
-const CACHE_NAME = 'icdt-pwa-v2.4.0';
+const CACHE_NAME = 'icdt-pwa-v2.4.1';
 
 const PRECACHE_ASSETS = [
   './',

@@ -1,6 +1,6 @@
 # Asset License — Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)
 
-**Attribution Holder:** Islamic Community Dawah Tycoon Contributors  
+**Attribution Holder:** Dawah Contributors  
 **Dedication:** *Fi Sabilillah* (non-commercial, zero advertisements, open community benefit)
 
 ## Covered Works
@@ -25,7 +25,7 @@ You are free to:
 - **Adapt** — remix, transform, and build upon the material for any purpose.
 
 Under the following terms:
-- **Attribution** — You must give appropriate credit to `"Islamic Community Dawah Tycoon Contributors"`, provide a link to the license, and indicate if changes were made.
+- **Attribution** — You must give appropriate credit to `"Dawah Contributors"`, provide a link to the license, and indicate if changes were made.
 - **ShareAlike** — If you remix, transform, or build upon the material, you must distribute your contributions under the same license (`CC BY-SA 4.0`).
 - **No additional restrictions** — You may not apply legal terms or technological measures that legally restrict others from doing anything the license permits.
 

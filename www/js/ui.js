@@ -1878,7 +1878,11 @@ export class GameUI {
 
     el('btn-settings-grid')?.classList.toggle('is-active', Boolean(ctx.scene?.showGridLines));
     el('btn-settings-districts')?.classList.toggle('is-active', Boolean(ctx.scene?.showDistrictOverlay));
-    el('btn-dev-unlock-toggle')?.classList.toggle('is-active', Boolean(ctx.progression?.devUnlockAll));
+    const devUnlockBtn = el('btn-dev-unlock-toggle');
+    if (devUnlockBtn) {
+      devUnlockBtn.classList.toggle('hidden', !config.ALLOW_DEV_UNLOCK_ALL);
+      devUnlockBtn.classList.toggle('is-active', Boolean(config.ALLOW_DEV_UNLOCK_ALL && ctx.progression?.devUnlockAll));
+    }
 
     const hapticsOn = ctx.hapticsEnabled !== false;
     this.hapticsEnabled = hapticsOn;

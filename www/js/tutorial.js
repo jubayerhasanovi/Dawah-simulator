@@ -433,11 +433,24 @@ export class TutorialController {
       }
     }
 
+    const tlRect = document.getElementById('hud-top-left')?.getBoundingClientRect();
+    const blRect = document.getElementById('hud-bottom-left')?.getBoundingClientRect();
+    const trRect = document.getElementById('hud-top-right')?.getBoundingClientRect();
+    const brRect = document.getElementById('hud-bottom-right')?.getBoundingClientRect();
+
+    const midLeftTop = tlRect ? Math.max(8, tlRect.bottom - sRect.top + 8) : topSafe;
+    const aboveBlTop = blRect ? Math.max(8, blRect.top - sRect.top - cH - 8) : Math.max(topSafe, sRect.height - cH - botSafe);
+    const midRightTop = trRect ? Math.max(8, trRect.bottom - sRect.top + 8) : topSafe;
+    const aboveBrTop = brRect ? Math.max(8, brRect.top - sRect.top - cH - 8) : Math.max(topSafe, sRect.height - cH - botSafe);
+    const centerX = Math.max(padX, Math.round((sRect.width - cW) / 2));
+
     const candidates = [
-      { name: 'bottom-left', left: padX, top: Math.max(topSafe, sRect.height - cH - botSafe) },
-      { name: 'top-right', left: Math.max(padX, sRect.width - cW - padX), top: topSafe },
-      { name: 'top-left', left: padX, top: topSafe },
-      { name: 'bottom-right', left: Math.max(padX, sRect.width - cW - padX), top: Math.max(topSafe, sRect.height - cH - botSafe) },
+      { name: 'top-center', left: centerX, top: 8 },
+      { name: 'above-bottom-left', left: padX, top: aboveBlTop },
+      { name: 'mid-left', left: padX, top: midLeftTop },
+      { name: 'bottom-center', left: centerX, top: Math.max(8, sRect.height - cH - botSafe) },
+      { name: 'above-bottom-right', left: Math.max(padX, sRect.width - cW - padX), top: aboveBrTop },
+      { name: 'mid-right', left: Math.max(padX, sRect.width - cW - padX), top: midRightTop },
     ];
 
     let best = candidates[0];
@@ -461,9 +474,9 @@ export class TutorialController {
         const dist = Math.hypot(bcx - ob.cx, bcy - ob.cy);
         score += dist * ob.weight;
       }
-      // Mild preference for top-left/bottom-left when unobstructed so right inspect area stays open
-      if (cand.name === 'bottom-left') score += 20;
-      if (cand.name === 'top-right') score += 15;
+      // Mild preference for open top-center / left-side zones so bottom-right Build FAB & inspect sheet stay clear
+      if (cand.name === 'top-center') score += 40;
+      if (cand.name === 'above-bottom-left') score += 25;
 
       if (score > bestScore) {
         bestScore = score;

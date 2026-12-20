@@ -1,12 +1,12 @@
 /**
  * PixiJS v8 WebGL Dual-Resolution 2:1 Isometric GPU Renderer
- * for Islamic Community & Dawah Tycoon v2.4.0.
+ * for Dawah v2.4.1.
  *
  * Features:
  *  - Strictly PixiJS v8 APIs with nearest-neighbor pixel-art filtering
  *  - Shared TextureSource slicing for all 71 dual-res sprites (59 4-frame + 12 2-frame)
- *  - 8x8 chunked static terrain baking via RenderTexture (dirty-chunk rebuild only)
- *  - Viewport frustum culling (+3-tile margin for tall 3x3 landmarks)
+ *  - 8x8 chunked static terrain containers of batched PIXI.Sprites (zero blank-bake risk)
+ *  - 4-corner isometric viewport frustum culling (safe fallback if canvas is 0x0 or NaN)
  *  - Cached topological depth sorting (re-sorts only when entity membership/positions change)
  *  - Pooled additive night amber glow sprites (alpha <= 0.13) & world-space weather pools
  *  - Graceful webglcontextlost / webglcontextrestored handling & leak-free HD/Retro switching
@@ -289,8 +289,13 @@ export class IsometricRenderer {
     this.canvas = canvas;
     this.app = null;
     this.ready = false;
+    this.readyPromise = null;
     this._contextLost = false;
     this._destroyed = false;
+    this._pendingCenterOnVisible = false;
+    this._pendingGridCenter = null;
+    this._queuedScene = null;
+    this._onWindowResize = null;
 
     this.resolutionMode =
       options.resolutionMode === RESOLUTION_MODES.RETRO
@@ -383,56 +388,99 @@ export class IsometricRenderer {
     }
   }
 
+  _measureHostViewport() {
+    if (!this.canvas) return { width: 0, height: 0, visible: false };
+    const host = this.canvas.parentElement;
+    if (host) {
+      const hr = typeof host.getBoundingClientRect === 'function' ? host.getBoundingClientRect() : null;
+      const hw = Math.round(hr?.width || host.clientWidth || 0);
+      const hh = Math.round(hr?.height || host.clientHeight || 0);
+      return { width: hw, height: hh, visible: hw > 0 && hh > 0 };
+    }
+    const cr = typeof this.canvas.getBoundingClientRect === 'function' ? this.canvas.getBoundingClientRect() : null;
+    const cw = Math.round(cr?.width || this.canvas.clientWidth || 0);
+    const ch = Math.round(cr?.height || this.canvas.clientHeight || 0);
+    return { width: cw, height: ch, visible: cw > 0 && ch > 0 };
+  }
+
   async init() {
     if (this.ready || this._destroyed) return this;
-    const PIXI = globalThis.PIXI;
-    if (!PIXI || !this.canvas) {
-      throw new Error('PixiJS v8 (www/vendor/pixi.min.js) is required before initializing IsometricRenderer');
-    }
+    if (this.readyPromise) return this.readyPromise;
 
-    PIXI.TextureStyle.defaultOptions.scaleMode = 'nearest';
+    this.readyPromise = (async () => {
+      const PIXI = globalThis.PIXI;
+      if (!PIXI || !this.canvas) {
+        throw new Error('PixiJS v8 (www/vendor/pixi.min.js) is required before initializing IsometricRenderer');
+      }
 
-    const parent = this.canvas.parentElement || globalThis.window;
-    const dpr = Math.min(globalThis.window?.devicePixelRatio || 1, 2);
-    const app = new PIXI.Application();
-    await app.init({
-      canvas: this.canvas,
-      resizeTo: parent,
-      preference: 'webgl',
-      antialias: false,
-      roundPixels: true,
-      resolution: dpr,
-      autoDensity: true,
-      powerPreference: 'high-performance',
-      backgroundAlpha: 1,
-      backgroundColor: 0x0f2222,
-    });
-    app.ticker.stop();
-    this.app = app;
+      PIXI.TextureStyle.defaultOptions.scaleMode = 'nearest';
 
-    this._onContextLost = (e) => {
-      e.preventDefault();
-      this._contextLost = true;
-    };
-    this._onContextRestored = () => {
-      this._contextLost = false;
+      const measured = this._measureHostViewport();
+      const initW = measured.visible
+        ? measured.width
+        : Math.max(320, Math.round(globalThis.window?.innerWidth || 800));
+      const initH = measured.visible
+        ? measured.height
+        : Math.max(240, Math.round(globalThis.window?.innerHeight || 600));
+      const dpr = Math.min(globalThis.window?.devicePixelRatio || 1, 2);
+
+      const app = new PIXI.Application();
+      await app.init({
+        canvas: this.canvas,
+        width: initW,
+        height: initH,
+        preference: 'webgl',
+        antialias: false,
+        roundPixels: true,
+        resolution: dpr,
+        autoDensity: true,
+        powerPreference: 'high-performance',
+        backgroundAlpha: 1,
+        backgroundColor: 0x0f2222,
+      });
+      app.ticker.stop();
+      this.app = app;
+      this.camera.viewWidth = Math.max(1, Math.round(app.screen.width || initW));
+      this.camera.viewHeight = Math.max(1, Math.round(app.screen.height || initH));
+      this.camera.dpr = dpr;
+
+      this._onContextLost = (e) => {
+        e.preventDefault();
+        this._contextLost = true;
+      };
+      this._onContextRestored = () => {
+        this._contextLost = false;
+        this._rebuildAllGpuResources();
+      };
+      this.canvas.addEventListener('webglcontextlost', this._onContextLost, false);
+      this.canvas.addEventListener('webglcontextrestored', this._onContextRestored, false);
+
+      this._buildSceneGraph();
       this._rebuildAllGpuResources();
-    };
-    this.canvas.addEventListener('webglcontextlost', this._onContextLost, false);
-    this.canvas.addEventListener('webglcontextrestored', this._onContextRestored, false);
+      this.resize();
 
-    this._buildSceneGraph();
-    this._rebuildAllGpuResources();
-    this.resize();
+      if (typeof ResizeObserver !== 'undefined') {
+        const target = this.canvas.parentElement || this.canvas;
+        this._resizeObserver = new ResizeObserver(() => this.resize());
+        this._resizeObserver.observe(target);
+      }
+      if (typeof globalThis.window?.addEventListener === 'function') {
+        this._onWindowResize = () => this.resize();
+        globalThis.window.addEventListener('resize', this._onWindowResize);
+      }
 
-    if (typeof ResizeObserver !== 'undefined') {
-      const target = this.canvas.parentElement || this.canvas;
-      this._resizeObserver = new ResizeObserver(() => this.resize());
-      this._resizeObserver.observe(target);
-    }
+      this.ready = true;
+      if (this._queuedScene) {
+        const qs = this._queuedScene;
+        this._queuedScene = null;
+        this.prepareScene(qs, { center: this._pendingCenterOnVisible });
+      } else if (this._pendingCenterOnVisible && this._measureHostViewport().visible) {
+        this._flushPendingCameraCenter();
+      }
+      return this;
+    })();
 
-    this.ready = true;
-    return this;
+    return this.readyPromise;
   }
 
   destroy() {
@@ -440,6 +488,10 @@ export class IsometricRenderer {
     if (this._resizeObserver) {
       this._resizeObserver.disconnect();
       this._resizeObserver = null;
+    }
+    if (this._onWindowResize && typeof globalThis.window?.removeEventListener === 'function') {
+      globalThis.window.removeEventListener('resize', this._onWindowResize);
+      this._onWindowResize = null;
     }
     if (this.canvas) {
       if (this._onContextLost) this.canvas.removeEventListener('webglcontextlost', this._onContextLost);
@@ -454,6 +506,7 @@ export class IsometricRenderer {
       this.app = null;
     }
     this.ready = false;
+    this.readyPromise = null;
   }
 
   _buildSceneGraph() {
@@ -462,9 +515,11 @@ export class IsometricRenderer {
     stage.removeChildren();
 
     this.backdropLayer = new PIXI.Container();
-    this.backdropSprite = new PIXI.Sprite(PIXI.Texture.EMPTY);
-    this.backdropSunSprite = new PIXI.Sprite(PIXI.Texture.EMPTY);
-    this.backdropLayer.addChild(this.backdropSprite, this.backdropSunSprite);
+    this._backdropSprite = new PIXI.Sprite(PIXI.Texture.EMPTY);
+    this._backdropSunSprite = new PIXI.Sprite(PIXI.Texture.EMPTY);
+    this.backdropSprite = this._backdropSprite;
+    this.backdropSunSprite = this._backdropSunSprite;
+    this.backdropLayer.addChild(this._backdropSprite, this._backdropSunSprite);
 
     this.worldContainer = new PIXI.Container();
 
@@ -610,15 +665,23 @@ export class IsometricRenderer {
       } catch {
         continue;
       }
-      if (!img) continue;
+      if (!img || !img.complete || !(img.naturalWidth > 0) || !(img.naturalHeight > 0)) {
+        continue;
+      }
       const source = new PIXI.ImageSource({ resource: img, scaleMode: 'nearest' });
       this._spriteSources.set(key, source);
 
       const dim = meta[mode];
+      if (!dim || !(dim.frameWidth > 0) || !(dim.frameHeight > 0)) continue;
       const count = meta.frames === 2 ? 2 : 4;
+      const srcW = source.width || img.naturalWidth;
+      const srcH = source.height || img.naturalHeight;
       const frames = [];
       for (let fi = 0; fi < count; fi++) {
-        const frameRect = new PIXI.Rectangle(fi * dim.frameWidth, 0, dim.frameWidth, dim.frameHeight);
+        const fx = Math.max(0, Math.min(srcW - 1, fi * dim.frameWidth));
+        const fw = Math.max(1, Math.min(dim.frameWidth, srcW - fx));
+        const fh = Math.max(1, Math.min(dim.frameHeight, srcH));
+        const frameRect = new PIXI.Rectangle(fx, 0, fw, fh);
         frames.push(new PIXI.Texture({ source, frame: frameRect }));
       }
       this._spriteFrames.set(key, frames);
@@ -630,7 +693,7 @@ export class IsometricRenderer {
     this._destroyTileTextures();
     const cache = generateProceduralTiles(mode);
     for (const [key, canvas] of cache.entries()) {
-      if (!canvas) continue;
+      if (!canvas || !(canvas.width > 0) || !(canvas.height > 0)) continue;
       const source = new PIXI.CanvasSource({ resource: canvas, scaleMode: 'nearest' });
       this._tileTextures.set(key, new PIXI.Texture({ source }));
     }
@@ -860,12 +923,9 @@ export class IsometricRenderer {
 
   _destroyChunks() {
     for (const chunk of this._chunks.values()) {
-      if (chunk.sprite) {
-        chunk.sprite.parent?.removeChild(chunk.sprite);
-        chunk.sprite.destroy(false);
-      }
-      if (chunk.rt) {
-        try { chunk.rt.destroy(true); } catch { /* ignore */ }
+      if (chunk.container) {
+        chunk.container.parent?.removeChild(chunk.container);
+        chunk.container.destroy({ children: true, texture: false });
       }
     }
     this._chunks.clear();
@@ -934,26 +994,84 @@ export class IsometricRenderer {
     return this.resolutionMode;
   }
 
+  _flushPendingCameraCenter() {
+    if (!this._pendingCenterOnVisible) return;
+    this._pendingCenterOnVisible = false;
+    if (this._pendingGridCenter) {
+      const { gx, gy } = this._pendingGridCenter;
+      this._pendingGridCenter = null;
+      const world = gridToWorld(gx, gy, this.resolutionMode);
+      this.camera.x = world.x;
+      this.camera.y = world.y + this.tileMetrics.halfH;
+      this.clampCamera();
+      return;
+    }
+    const centerWorld = gridToWorld(
+      this.camera.mapWidth / 2,
+      this.camera.mapHeight / 2,
+      this.resolutionMode
+    );
+    this.camera.x = centerWorld.x;
+    this.camera.y = centerWorld.y;
+    this.clampCamera();
+  }
+
+  prepareScene(scene, { center = true } = {}) {
+    if (!scene) return;
+    if (!this.ready) {
+      this._queuedScene = scene;
+      if (center) {
+        this._pendingCenterOnVisible = true;
+        this._pendingGridCenter = null;
+      }
+      return;
+    }
+    this.resize();
+    this.clearFloatingPopups();
+    this.setMapSize(scene.width, scene.height);
+    this.markAllChunksDirty();
+    if (center) {
+      this.centerCamera();
+    }
+    if (this._measureHostViewport().visible && isAssetsLoaded(this.resolutionMode)) {
+      this.render(scene, performance.now(), 0);
+    }
+  }
+
   resize() {
     if (!this.canvas) return;
-    const rect = this.canvas.getBoundingClientRect();
-    const w = Math.max(1, Math.round(rect.width || this.canvas.clientWidth || 800));
-    const h = Math.max(1, Math.round(rect.height || this.canvas.clientHeight || 600));
+    const measured = this._measureHostViewport();
     const dpr = Math.min(globalThis.window?.devicePixelRatio || 1, 2);
-
-    this.camera.viewWidth = w;
-    this.camera.viewHeight = h;
     this.camera.dpr = dpr;
 
+    // If #game-shell is currently hidden (display: none -> 0x0), do NOT collapse WebGL screen to 0x0
+    if (!measured.visible) {
+      return;
+    }
+
+    const w = Math.max(1, measured.width);
+    const h = Math.max(1, measured.height);
+
     if (this.app?.renderer) {
+      const curScreenW = this.app.screen?.width || 0;
+      const curScreenH = this.app.screen?.height || 0;
       if (
-        Math.abs(this.app.renderer.width - w) > 1 ||
-        Math.abs(this.app.renderer.height - h) > 1 ||
+        Math.abs(curScreenW - w) > 1 ||
+        Math.abs(curScreenH - h) > 1 ||
         this.app.renderer.resolution !== dpr
       ) {
         this.app.renderer.resolution = dpr;
         this.app.renderer.resize(w, h);
       }
+      this.camera.viewWidth = Math.max(1, Math.round(this.app.screen.width || w));
+      this.camera.viewHeight = Math.max(1, Math.round(this.app.screen.height || h));
+    } else {
+      this.camera.viewWidth = w;
+      this.camera.viewHeight = h;
+    }
+
+    if (this._pendingCenterOnVisible) {
+      this._flushPendingCameraCenter();
     }
   }
 
@@ -979,13 +1097,35 @@ export class IsometricRenderer {
     this.camera.x = world.x;
     this.camera.y = world.y + this.tileMetrics.halfH;
     this.clampCamera();
+    if (!this.ready || !this._measureHostViewport().visible) {
+      this._pendingCenterOnVisible = true;
+      this._pendingGridCenter = { gx, gy };
+    } else {
+      this._pendingCenterOnVisible = false;
+      this._pendingGridCenter = null;
+    }
+  }
+
+  centerCamera() {
+    const centerWorld = gridToWorld(
+      this.camera.mapWidth / 2,
+      this.camera.mapHeight / 2,
+      this.resolutionMode
+    );
+    this.camera.x = centerWorld.x;
+    this.camera.y = centerWorld.y;
+    this.clampCamera();
+    if (!this.ready || !this._measureHostViewport().visible) {
+      this._pendingCenterOnVisible = true;
+      this._pendingGridCenter = null;
+    } else {
+      this._pendingCenterOnVisible = false;
+      this._pendingGridCenter = null;
+    }
   }
 
   centerOnMap() {
-    this.centerOnGrid(
-      (this.camera.mapWidth - 1) / 2,
-      (this.camera.mapHeight - 1) / 2
-    );
+    this.centerCamera();
   }
 
   panByScreen(dx, dy) {
@@ -1014,19 +1154,21 @@ export class IsometricRenderer {
     const clampedIdx = Math.max(0, Math.min(ZOOM_LEVELS.length - 1, nextIndex));
     if (clampedIdx === this.camera.zoomIndex) return false;
 
-    const ax = anchorScreenX ?? this.camera.viewWidth / 2;
-    const ay = anchorScreenY ?? this.camera.viewHeight / 2;
+    const screenW = this.app?.screen?.width || this.camera.viewWidth;
+    const screenH = this.app?.screen?.height || this.camera.viewHeight;
+    const ax = anchorScreenX ?? screenW / 2;
+    const ay = anchorScreenY ?? screenH / 2;
 
     const effBefore = this.getEffectiveZoom();
-    const worldBeforeX = this.camera.x + (ax - this.camera.viewWidth / 2) / effBefore;
-    const worldBeforeY = this.camera.y + (ay - this.camera.viewHeight / 2) / effBefore;
+    const worldBeforeX = this.camera.x + (ax - screenW / 2) / effBefore;
+    const worldBeforeY = this.camera.y + (ay - screenH / 2) / effBefore;
 
     this.camera.zoomIndex = clampedIdx;
     this.camera.zoom = ZOOM_LEVELS[clampedIdx];
 
     const effAfter = this.getEffectiveZoom();
-    this.camera.x = worldBeforeX - (ax - this.camera.viewWidth / 2) / effAfter;
-    this.camera.y = worldBeforeY - (ay - this.camera.viewHeight / 2) / effAfter;
+    this.camera.x = worldBeforeX - (ax - screenW / 2) / effAfter;
+    this.camera.y = worldBeforeY - (ay - screenH / 2) / effAfter;
     this.clampCamera();
     return true;
   }
@@ -1038,17 +1180,75 @@ export class IsometricRenderer {
   gridToScreen(gx, gy) {
     const world = gridToWorld(gx, gy, this.resolutionMode);
     const effZoom = this.getEffectiveZoom();
+    const screenW = this.app?.screen?.width || this.camera.viewWidth;
+    const screenH = this.app?.screen?.height || this.camera.viewHeight;
     return {
-      x: (world.x - this.camera.x) * effZoom + this.camera.viewWidth / 2,
-      y: (world.y - this.camera.y) * effZoom + this.camera.viewHeight / 2,
+      x: (world.x - this.camera.x) * effZoom + screenW / 2,
+      y: (world.y - this.camera.y) * effZoom + screenH / 2,
     };
   }
 
   screenToGrid(sx, sy) {
     const effZoom = this.getEffectiveZoom();
-    const wx = this.camera.x + (sx - this.camera.viewWidth / 2) / effZoom;
-    const wy = this.camera.y + (sy - this.camera.viewHeight / 2) / effZoom;
+    const screenW = this.app?.screen?.width || this.camera.viewWidth;
+    const screenH = this.app?.screen?.height || this.camera.viewHeight;
+    const wx = this.camera.x + (sx - screenW / 2) / effZoom;
+    const wy = this.camera.y + (sy - screenH / 2) / effZoom;
     return worldToGrid(wx, wy, this.resolutionMode);
+  }
+
+  computeVisibleGridBounds(mapW, mapH) {
+    const screenW = this.app?.screen?.width || this.camera.viewWidth;
+    const screenH = this.app?.screen?.height || this.camera.viewHeight;
+    if (
+      !this.canvas ||
+      this.canvas.width === 0 ||
+      this.canvas.height === 0 ||
+      !(screenW > 0) ||
+      !(screenH > 0)
+    ) {
+      return {
+        minGx: 0,
+        maxGx: Math.max(0, mapW - 1),
+        minGy: 0,
+        maxGy: Math.max(0, mapH - 1),
+        allVisible: true,
+      };
+    }
+
+    // Project ALL FOUR viewport screen corners into isometric grid coordinates
+    const tl = this.screenToGrid(0, 0);
+    const tr = this.screenToGrid(screenW, 0);
+    const bl = this.screenToGrid(0, screenH);
+    const br = this.screenToGrid(screenW, screenH);
+
+    const rawMinGx = Math.min(tl.gx, tr.gx, bl.gx, br.gx) - 4;
+    const rawMaxGx = Math.max(tl.gx, tr.gx, bl.gx, br.gx) + 6;
+    const rawMinGy = Math.min(tl.gy, tr.gy, bl.gy, br.gy) - 4;
+    const rawMaxGy = Math.max(tl.gy, tr.gy, bl.gy, br.gy) + 6;
+
+    if (
+      !Number.isFinite(rawMinGx) ||
+      !Number.isFinite(rawMaxGx) ||
+      !Number.isFinite(rawMinGy) ||
+      !Number.isFinite(rawMaxGy)
+    ) {
+      return {
+        minGx: 0,
+        maxGx: Math.max(0, mapW - 1),
+        minGy: 0,
+        maxGy: Math.max(0, mapH - 1),
+        allVisible: true,
+      };
+    }
+
+    return {
+      minGx: Math.max(0, rawMinGx),
+      maxGx: Math.min(Math.max(0, mapW - 1), rawMaxGx),
+      minGy: Math.max(0, rawMinGy),
+      maxGy: Math.min(Math.max(0, mapH - 1), rawMaxGy),
+      allVisible: false,
+    };
   }
 
   addFloatingPopup({ gx, gy, size = 1, text, color = PALETTE.goldBright, durationMs = 1800 }) {
@@ -1173,7 +1373,7 @@ export class IsometricRenderer {
     return h;
   }
 
-  _bakeTerrainChunk(scene, cx, cy) {
+  _buildTerrainChunk(scene, cx, cy) {
     const PIXI = globalThis.PIXI;
     const mapW = scene.width;
     const mapH = scene.height;
@@ -1182,14 +1382,14 @@ export class IsometricRenderer {
     const x1 = Math.min(mapW - 1, x0 + CHUNK_SIZE - 1);
     const y1 = Math.min(mapH - 1, y0 + CHUNK_SIZE - 1);
     const key = `${cx},${cy}`;
-    const hash = this._computeChunkHash(scene, x0, y0, x1, y1);
+    const hash = this._tileTextures.size > 0 ? this._computeChunkHash(scene, x0, y0, x1, y1) : null;
 
     let chunk = this._chunks.get(key);
-    if (chunk && chunk.hash === hash && !this._forceAllChunksDirty) {
+    if (chunk && hash !== null && chunk.hash === hash && !this._forceAllChunksDirty) {
       return chunk;
     }
 
-    const { tileH, halfW, halfH } = this.tileMetrics;
+    const { tileH, halfW } = this.tileMetrics;
     const topV = gridToWorld(x0, y0, this.resolutionMode);
     const leftV = gridToWorld(x0, y1, this.resolutionMode);
     const rightV = gridToWorld(x1, y0, this.resolutionMode);
@@ -1199,8 +1399,25 @@ export class IsometricRenderer {
     const maxX = Math.ceil(rightV.x + halfW);
     const minY = Math.floor(topV.y);
     const maxY = Math.ceil(botV.y + tileH);
-    const rtW = Math.max(4, maxX - minX);
-    const rtH = Math.max(4, maxY - minY);
+
+    if (!chunk) {
+      const container = new PIXI.Container();
+      this.terrainChunkLayer.addChild(container);
+      chunk = { container, hash: null, minX, maxX, minY, maxY, x0, y0, x1, y1, cx, cy };
+      this._chunks.set(key, chunk);
+    } else {
+      for (const oldChild of chunk.container.removeChildren()) {
+        oldChild.destroy(false);
+      }
+      chunk.minX = minX;
+      chunk.maxX = maxX;
+      chunk.minY = minY;
+      chunk.maxY = maxY;
+      chunk.x0 = x0;
+      chunk.y0 = y0;
+      chunk.x1 = x1;
+      chunk.y1 = y1;
+    }
 
     const getTileAt = (gx, gy) => (gx >= 0 && gy >= 0 && gx < mapW && gy < mapH ? scene.tiles[gy][gx] : null);
     const getTerrainAt = (gx, gy) => getTileAt(gx, gy)?.terrain ?? null;
@@ -1215,14 +1432,13 @@ export class IsometricRenderer {
       return Boolean(o && (o.terrain === 'sea' || o.terrain === 'water' || o.isBridge));
     };
 
-    const tmp = new PIXI.Container();
     const addTex = (texKey, gx, gy) => {
       const tex = this._tileTextures.get(texKey);
       if (!tex) return;
       const sp = new PIXI.Sprite(tex);
       const w = gridToWorld(gx, gy, this.resolutionMode);
-      sp.position.set(Math.round(w.x - halfW - minX), Math.round(w.y - minY));
-      tmp.addChild(sp);
+      sp.position.set(Math.round(w.x - halfW), Math.round(w.y));
+      chunk.container.addChild(sp);
     };
 
     for (let gy = y0; gy <= y1; gy++) {
@@ -1295,35 +1511,7 @@ export class IsometricRenderer {
       }
     }
 
-    const oldRt = chunk?.rt || null;
-    const rt = PIXI.RenderTexture.create({
-      width: rtW,
-      height: rtH,
-      resolution: 1,
-      scaleMode: 'nearest',
-    });
-    this.app.renderer.render({ container: tmp, target: rt, clear: true });
-    tmp.destroy({ children: true, texture: false });
-
-    if (!chunk) {
-      const sprite = new PIXI.Sprite(rt);
-      sprite.position.set(minX, minY);
-      this.terrainChunkLayer.addChild(sprite);
-      chunk = { sprite, rt, hash, minX, maxX, minY, maxY, cx, cy };
-      this._chunks.set(key, chunk);
-    } else {
-      chunk.sprite.texture = rt;
-      chunk.sprite.position.set(minX, minY);
-      chunk.rt = rt;
-      chunk.hash = hash;
-      chunk.minX = minX;
-      chunk.maxX = maxX;
-      chunk.minY = minY;
-      chunk.maxY = maxY;
-    }
-    if (oldRt) {
-      try { oldRt.destroy(true); } catch { /* ignore */ }
-    }
+    chunk.hash = chunk.container.children.length > 0 ? hash : null;
     return chunk;
   }
 
@@ -1681,7 +1869,7 @@ export class IsometricRenderer {
         sp.tint = color;
         sp.alpha = alpha;
         this.districtLayer.addChild(sp);
-        this._districtEntries.push({ sprite: sp, worldX: pos.x, worldY: pos.y });
+        this._districtEntries.push({ sprite: sp, gx, gy, worldX: pos.x, worldY: pos.y });
       }
     }
   }
@@ -2024,14 +2212,17 @@ export class IsometricRenderer {
   }
 
   render(scene, nowMs = performance.now(), dtSec = 1 / 60) {
-    if (!this.app || !this.ready || this._contextLost || this._destroyed) return;
+    if (!this.app || !this.ready || this._contextLost || this._destroyed) {
+      if (scene) this._queuedScene = scene;
+      return;
+    }
 
+    const measured = this._measureHostViewport();
     if (
-      this.canvas &&
-      this.canvas.clientWidth > 0 &&
-      this.canvas.clientHeight > 0 &&
-      (Math.abs(this.canvas.clientWidth - this.camera.viewWidth) > 1 ||
-        Math.abs(this.canvas.clientHeight - this.camera.viewHeight) > 1)
+      measured.visible &&
+      (Math.abs(measured.width - (this.app.screen?.width || 0)) > 1 ||
+        Math.abs(measured.height - (this.app.screen?.height || 0)) > 1 ||
+        this._pendingCenterOnVisible)
     ) {
       this.resize();
     }
@@ -2039,11 +2230,20 @@ export class IsometricRenderer {
     if (this._builtResMode !== this.resolutionMode && isAssetsLoaded(this.resolutionMode)) {
       this._rebuildAllGpuResources();
     }
+    if (this._tileTextures.size === 0) {
+      this._buildProceduralTileTextures(this.resolutionMode);
+    }
     if (this._spriteFrames.size === 0 && isAssetsLoaded(this.resolutionMode)) {
       this._buildSpriteTextures(this.resolutionMode);
     }
 
-    const { viewWidth, viewHeight, dpr } = this.camera;
+    // Use CSS logical pixel dimensions from app.screen consistently (never double-multiplied by dpr)
+    const screenW = Math.max(1, Math.round(this.app.screen?.width || this.camera.viewWidth || 800));
+    const screenH = Math.max(1, Math.round(this.app.screen?.height || this.camera.viewHeight || 600));
+    this.camera.viewWidth = screenW;
+    this.camera.viewHeight = screenH;
+    const dpr = this.camera.dpr || 1;
+
     const isNight = Boolean(scene?.isNight);
     const isBusyNight =
       isNight && (Boolean(scene?.isBusyNight) || scene?.defaultFrameIndex === FRAME_INDEX.BUSY);
@@ -2054,20 +2254,24 @@ export class IsometricRenderer {
     }
 
     // 1. Screen-space atmospheric horizon backdrop
-    if (this._lastBackdropNight !== isNight) {
-      this._lastBackdropNight = isNight;
-      const bTex = this._fxTextures.get(isNight ? 'backdropNight' : 'backdropDay');
-      if (bTex) this._backdropSprite.texture = bTex;
+    if (this._backdropSprite) {
+      if (this._lastBackdropNight !== isNight) {
+        this._lastBackdropNight = isNight;
+        const bTex = this._fxTextures.get(isNight ? 'backdropNight' : 'backdropDay');
+        if (bTex) this._backdropSprite.texture = bTex;
+      }
+      this._backdropSprite.position.set(0, 0);
+      this._backdropSprite.width = screenW;
+      this._backdropSprite.height = screenH;
     }
-    this._backdropSprite.position.set(0, 0);
-    this._backdropSprite.width = viewWidth;
-    this._backdropSprite.height = viewHeight;
-    this._backdropSunSprite.visible = !isNight;
-    if (!isNight) {
-      const sz = Math.max(viewWidth, viewHeight) * 1.1;
-      this._backdropSunSprite.position.set(viewWidth * 0.5, viewHeight * 0.14);
-      this._backdropSunSprite.width = sz;
-      this._backdropSunSprite.height = sz;
+    if (this._backdropSunSprite) {
+      this._backdropSunSprite.visible = !isNight;
+      if (!isNight) {
+        const sz = Math.max(screenW, screenH) * 1.1;
+        this._backdropSunSprite.position.set(screenW * 0.5, screenH * 0.14);
+        this._backdropSunSprite.width = sz;
+        this._backdropSunSprite.height = sz;
+      }
     }
 
     if (!scene || !scene.tiles || !isAssetsLoaded(this.resolutionMode)) {
@@ -2081,6 +2285,9 @@ export class IsometricRenderer {
       this.setMapSize(scene.width, scene.height);
       this.markAllChunksDirty();
       this._lastEntitiesSig = '';
+      if (this._pendingCenterOnVisible && measured.visible) {
+        this._flushPendingCameraCenter();
+      }
     }
 
     const mapW = scene.width;
@@ -2089,21 +2296,24 @@ export class IsometricRenderer {
     const { tileW, tileH, halfW, halfH, scale } = this.tileMetrics;
     const waterFrame = Math.floor(nowMs / 700) % 2;
 
-    // Pixel-snapped camera transform applied in a single GPU transform
-    const snapTx = Math.round((viewWidth / 2 - this.camera.x * effZoom) * dpr) / dpr;
-    const snapTy = Math.round((viewHeight / 2 - this.camera.y * effZoom) * dpr) / dpr;
+    // Pixel-snapped camera transform in CSS screen pixels (not double-multiplied by devicePixelRatio)
+    const snapTx = Math.round((screenW / 2 - this.camera.x * effZoom) * dpr) / dpr;
+    const snapTy = Math.round((screenH / 2 - this.camera.y * effZoom) * dpr) / dpr;
     this.worldContainer.position.set(snapTx, snapTy);
     this.worldContainer.scale.set(effZoom);
 
-    // Viewport frustum culling bounds (+3-tile margin for tall 3x3 mountains/masjids)
-    const halfVisW = viewWidth / (2 * effZoom) + tileW * 3;
-    const halfVisH = viewHeight / (2 * effZoom) + tileH * 8;
-    const minVisX = this.camera.x - halfVisW;
-    const maxVisX = this.camera.x + halfVisW;
-    const minVisY = this.camera.y - halfVisH;
-    const maxVisY = this.camera.y + halfVisH;
+    // 4-Corner Isometric Frustum Culling across all 4 screen corners (+ safe full-map fallback)
+    const gridBounds = this.computeVisibleGridBounds(mapW, mapH);
 
-    // 2. Horizon apron & 8x8 chunked static terrain baking + viewport culling
+    // World-space bounds for atmospheric particles (with safe fallback)
+    const halfVisW = screenW / (2 * effZoom) + tileW * 4;
+    const halfVisH = screenH / (2 * effZoom) + tileH * 10;
+    const minVisX = Number.isFinite(halfVisW) ? this.camera.x - halfVisW : -Infinity;
+    const maxVisX = Number.isFinite(halfVisW) ? this.camera.x + halfVisW : Infinity;
+    const minVisY = Number.isFinite(halfVisH) ? this.camera.y - halfVisH : -Infinity;
+    const maxVisY = Number.isFinite(halfVisH) ? this.camera.y + halfVisH : Infinity;
+
+    // 2. Horizon apron & 8x8 chunked static terrain sprite containers + 4-corner frustum culling
     this._syncHorizon(mapW, mapH, isNight);
     const chunksX = Math.ceil(mapW / CHUNK_SIZE);
     const chunksY = Math.ceil(mapH / CHUNK_SIZE);
@@ -2113,11 +2323,15 @@ export class IsometricRenderer {
       for (let cx = 0; cx < chunksX; cx++) {
         const cKey = `${cx},${cy}`;
         let chunk = this._chunks.get(cKey);
-        if (!chunk || this._forceAllChunksDirty || this._dirtyChunks.has(cKey) || checkHashes) {
-          chunk = this._bakeTerrainChunk(scene, cx, cy);
+        if (!chunk || !chunk.hash || this._forceAllChunksDirty || this._dirtyChunks.has(cKey) || checkHashes) {
+          chunk = this._buildTerrainChunk(scene, cx, cy);
         }
-        chunk.sprite.visible =
-          chunk.maxX >= minVisX && chunk.minX <= maxVisX && chunk.maxY >= minVisY && chunk.minY <= maxVisY;
+        chunk.container.visible =
+          gridBounds.allVisible ||
+          (chunk.x1 >= gridBounds.minGx &&
+            chunk.x0 <= gridBounds.maxGx &&
+            chunk.y1 >= gridBounds.minGy &&
+            chunk.y0 <= gridBounds.maxGy);
       }
     }
     this._lastStructCount = structCount;
@@ -2130,7 +2344,12 @@ export class IsometricRenderer {
     this._lastWaterFrame = waterFrame;
     for (let i = 0; i < this._animatedWaterEntries.length; i++) {
       const e = this._animatedWaterEntries[i];
-      const vis = e.worldX >= minVisX && e.worldX <= maxVisX && e.worldY >= minVisY && e.worldY <= maxVisY;
+      const vis =
+        gridBounds.allVisible ||
+        (e.gx >= gridBounds.minGx &&
+          e.gx <= gridBounds.maxGx &&
+          e.gy >= gridBounds.minGy &&
+          e.gy <= gridBounds.maxGy);
       e.sprite.visible = vis;
       if (vis) {
         const wantTex = waterFrame === 0 ? e.tex0 : e.tex1;
@@ -2142,7 +2361,12 @@ export class IsometricRenderer {
     if (this.districtLayer.visible) {
       for (let i = 0; i < this._districtEntries.length; i++) {
         const d = this._districtEntries[i];
-        d.sprite.visible = d.worldX >= minVisX && d.worldX <= maxVisX && d.worldY >= minVisY && d.worldY <= maxVisY;
+        d.sprite.visible =
+          gridBounds.allVisible ||
+          (d.gx >= gridBounds.minGx &&
+            d.gx <= gridBounds.maxGx &&
+            d.gy >= gridBounds.minGy &&
+            d.gy <= gridBounds.maxGy);
       }
     }
     this._syncGridLines(scene);
@@ -2299,11 +2523,14 @@ export class IsometricRenderer {
 
       const size = item.size || 1;
       const bottom = getFootprintBottomWorld(item.gx, item.gy, size, this.resolutionMode);
+      const maxItemGx = item.gx + size - 1;
+      const maxItemGy = item.gy + size - 1;
       const inView =
-        bottom.x + size * halfW >= minVisX &&
-        bottom.x - size * halfW <= maxVisX &&
-        bottom.y >= minVisY &&
-        bottom.y - size * tileH * 4 <= maxVisY;
+        gridBounds.allVisible ||
+        (maxItemGx >= gridBounds.minGx &&
+          item.gx <= gridBounds.maxGx &&
+          maxItemGy >= gridBounds.minGy &&
+          item.gy <= gridBounds.maxGy);
       rec.sprite.visible = inView;
       if (!inView) continue;
 
@@ -2463,7 +2690,7 @@ export class IsometricRenderer {
     // 9. Screen-space night tint & world-space pixel weather
     this._atmoNightRect.clear();
     if (isNight) {
-      this._atmoNightRect.rect(0, 0, viewWidth, viewHeight).fill({ color: isBusyNight ? 0x0e1830 : 0x0a1226, alpha: isBusyNight ? 0.14 : 0.18 });
+      this._atmoNightRect.rect(0, 0, screenW, screenH).fill({ color: isBusyNight ? 0x0e1830 : 0x0a1226, alpha: isBusyNight ? 0.14 : 0.18 });
     }
     this._updateWeather(scene, weather, isNight, effZoom, stepDt, minVisX, maxVisX, minVisY, maxVisY);
 
