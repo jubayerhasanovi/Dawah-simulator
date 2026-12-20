@@ -104,8 +104,12 @@ function recordPass(section, detail) {
   assert.ok(stringsXml.includes('<string name="title_activity_main">Dawah</string>'));
 
   assert.deepEqual(readPngDimensions(path.join(WWW, 'favicon.png')), { width: 64, height: 64 });
+  assert.ok(fs.existsSync(path.join(WWW, 'favicon.ico')), 'Missing www/favicon.ico');
+  assert.deepEqual(readPngDimensions(path.join(WWW, 'assets/app-icon.png')), { width: 512, height: 512 });
   assert.deepEqual(readPngDimensions(path.join(WWW, 'assets/icon-192.png')), { width: 192, height: 192 });
   assert.deepEqual(readPngDimensions(path.join(WWW, 'assets/icon-512.png')), { width: 512, height: 512 });
+  assert.deepEqual(readPngDimensions(path.join(ROOT, 'fastlane/metadata/android/en-US/images/icon.png')), { width: 512, height: 512 });
+  assert.deepEqual(readPngDimensions(path.join(ROOT, 'fastlane/metadata/android/bn-BD/images/icon.png')), { width: 512, height: 512 });
 
   // Verify v2.3.0 dual-resolution manifest, 4-frame + 2-frame strips, groundFlush flags & all 71 HD + 71 Retro PNG strips
   assert.equal(spritesManifest.version, '2.3.0');
@@ -918,19 +922,29 @@ function findOpenSpots(scene, size, count = 1) {
   ]);
   assert.equal(deduped.length, 2, 'deduplicateAdvisorQueue must strip duplicate keys');
 
-  // Completing Scenarios 1-10 unlocks Endless Sandbox
+  // Sequential Campaign Progression (s1..s10) while Tutorial 0, Scenario 1, Endless Sandbox & Custom Scenarios are immediately playable
   const mem = new Map();
   const mockStore = {
     getItem: (k) => (mem.has(k) ? mem.get(k) : null),
     setItem: (k, v) => mem.set(k, String(v)),
     removeItem: (k) => mem.delete(k),
   };
-  for (const id of ['s1', 's2', 's3', 's4', 's5', 's6', 's7', 's8', 's9']) {
-    storage.markScenarioCompleted(id, mockStore);
-    assert.equal(scenarios.isEndlessUnlocked(storage.loadProgression(mockStore)), false);
+  const freshProg = storage.loadProgression(mockStore);
+  assert.equal(scenarios.isEndlessUnlocked(freshProg), true, 'Endless Sandbox must be immediately playable');
+  assert.equal(scenarios.isScenarioUnlocked('tutorial_0', freshProg), true, 'Tutorial Scenario 0 must be immediately playable');
+  assert.equal(scenarios.isScenarioUnlocked('s1', freshProg), true, 'Scenario 1 must be immediately playable');
+  assert.equal(scenarios.isScenarioUnlocked('endless', freshProg), true, 'Endless Mode must be immediately playable');
+  assert.equal(scenarios.isScenarioUnlocked('s2', freshProg), false, 'Scenario 2 must require Scenario 1 completion');
+
+  const campaignIds = ['s1', 's2', 's3', 's4', 's5', 's6', 's7', 's8', 's9', 's10'];
+  for (let i = 0; i < campaignIds.length - 1; i++) {
+    storage.markScenarioCompleted(campaignIds[i], mockStore);
+    const curProg = storage.loadProgression(mockStore);
+    assert.equal(scenarios.isScenarioUnlocked(campaignIds[i + 1], curProg), true, `${campaignIds[i + 1]} should unlock after ${campaignIds[i]}`);
+    if (i + 2 < campaignIds.length) {
+      assert.equal(scenarios.isScenarioUnlocked(campaignIds[i + 2], curProg), false, `${campaignIds[i + 2]} should stay locked before ${campaignIds[i + 1]}`);
+    }
   }
-  storage.markScenarioCompleted('s10', mockStore);
-  assert.equal(scenarios.isEndlessUnlocked(storage.loadProgression(mockStore)), true);
 
   // Resolution mode, haptics, Foley SFX, Rain Ambient & Weather Visuals settings persistence
   assert.equal(storage.loadSettings(mockStore).resolutionMode, 'hd');
@@ -1563,7 +1577,7 @@ function findOpenSpots(scene, size, count = 1) {
   assert.ok(html.includes('credits.s3Item6'), 'Credits modal must include credits.s3Item6');
 
   const swText = fs.readFileSync(path.join(WWW, 'sw.js'), 'utf8');
-  assert.ok(swText.includes("const CACHE_NAME = 'icdt-pwa-v2.4.1';"), 'sw.js must use v2.4.1 cache name');
+  assert.ok(swText.includes("const CACHE_NAME = 'icdt-pwa-v2.5.0';"), 'sw.js must use v2.5.0 cache name');
   assert.ok(swText.includes("'./vendor/pixi.min.js'"), 'sw.js must precache ./vendor/pixi.min.js');
 
   // Zero external CDN URLs anywhere in www/
@@ -1607,25 +1621,30 @@ function findOpenSpots(scene, size, count = 1) {
   assert.ok(i18n.t('credits.s3Item1', null, 'en').includes('PixiJS v8') && i18n.t('credits.s3Item1', null, 'en').includes('MIT'));
   assert.ok(i18n.t('credits.s3Item1', null, 'bn').includes('PixiJS v8') && i18n.t('credits.s3Item1', null, 'bn').includes('MIT'));
 
-  // Verify v2.4.1 version consistency, Dawah/দাওয়াহ title & clean version badge (no dev/Landscape Edition labels)
+  // Verify v2.5.0 version consistency, Dawah/দাওয়াহ title, dev unlock removal & circular icon-only Build FAB
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
   const gradle = fs.readFileSync(path.join(ROOT, 'android/app/build.gradle'), 'utf8');
-  assert.equal(pkg.version, '2.4.1');
-  assert.equal(config.GAME_VERSION, '2.4.1');
-  assert.equal(config.ALLOW_DEV_UNLOCK_ALL, true);
+  const cssSrc = fs.readFileSync(path.join(WWW, 'css/style.css'), 'utf8');
+  assert.equal(pkg.version, '2.5.0');
+  assert.equal(config.GAME_VERSION, '2.5.0');
+  assert.equal(config.ALLOW_DEV_UNLOCK_ALL, false, 'ALLOW_DEV_UNLOCK_ALL must be false in production');
+  assert.equal(html.includes('btn-dev-unlock-toggle'), false, 'Unlock All Scenarios button must be removed from index.html');
+  assert.equal(html.includes('build-fab-label'), false, 'Circular Build FAB must be icon-only with zero text label span');
+  assert.equal(i18n.TRANSLATIONS.en['settings.devUnlock'], undefined, 'settings.devUnlock must be removed from EN dictionary');
+  assert.equal(i18n.TRANSLATIONS.bn['settings.devUnlock'], undefined, 'settings.devUnlock must be removed from BN dictionary');
+  assert.ok(/\.pixel-btn\.build-fab-btn\s*\{[^}]*width:\s*52px;[^}]*height:\s*52px;[^}]*border-radius:\s*50%/s.test(cssSrc), 'Build FAB must be 52x52 circular button');
   assert.equal(i18n.t('app.title', null, 'en'), 'Dawah');
   assert.equal(i18n.t('app.title', null, 'bn'), 'দাওয়াহ');
-  assert.equal(i18n.t('app.versionTag', null, 'en'), 'v2.4.1');
-  assert.equal(i18n.t('app.versionTag', null, 'bn'), 'v2.4.1');
-  assert.equal(i18n.t('settings.devUnlock', null, 'en'), 'Unlock All Scenarios');
-  assert.equal(i18n.t('settings.devUnlock', null, 'bn'), 'সব সিনারিও আনলক');
-  assert.ok(gradle.includes('versionName "2.4.1"'));
+  assert.equal(i18n.t('app.versionTag', null, 'en'), 'v2.5.0');
+  assert.equal(i18n.t('app.versionTag', null, 'bn'), 'v2.5.0');
+  assert.ok(gradle.includes('versionCode 250'), 'build.gradle must have versionCode 250');
+  assert.ok(gradle.includes('versionName "2.5.0"'), 'build.gradle must have versionName "2.5.0"');
 
-  recordPass('7. PixiJS v8 WebGL Offline, GPU Chunks & v2.4.1 Dawah Polish', 'Verified offline www/vendor/pixi.min.js, zero CDN URLs, zero v7 APIs, 8x8 batched chunks, 4-corner frustum culling, context loss recovery, _hudCache dirty-checking, Credits, and Dawah v2.4.1 parity.');
+  recordPass('7. PixiJS v8 WebGL Offline, GPU Chunks & v2.5.0 Dawah Release Polish', 'Verified offline www/vendor/pixi.min.js, zero CDN URLs, zero v7 APIs, 8x8 batched chunks, 4-corner frustum culling, context loss recovery, _hudCache dirty-checking, circular 52x52 Build button, dev-unlock removal, and Dawah v2.5.0 parity.');
 }
 
 console.log('\n============================================================');
-console.log('DAWAH v2.4.1 — FULL E2E AUDIT REPORT');
+console.log('DAWAH v2.5.0 — FULL E2E AUDIT REPORT');
 console.log('============================================================');
 for (const r of results) {
   console.log(`[PASS] ${r.section}\n       ${r.detail}`);

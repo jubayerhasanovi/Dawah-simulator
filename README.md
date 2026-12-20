@@ -1,4 +1,4 @@
-# Dawah (`দাওয়াহ`) — `v2.4.1`
+# Dawah (`দাওয়াহ`) — `v2.5.0`
 
 A 16-bit isometric **halal Islamic community, masjid, charity (*khidmah*), *waqf*, and *dawah* strategy simulation** built with a GPU-accelerated **PixiJS v8 WebGL** renderer and packaged for Android via **Capacitor** — completely offline, open source, and free.
 
@@ -15,15 +15,15 @@ A 16-bit isometric **halal Islamic community, masjid, charity (*khidmah*), *waqf
 
 ---
 
-## Features (`v2.4.1`)
+## Features (`v2.5.0`)
 
 - **PixiJS v8 WebGL GPU Engine (100% Offline):** Bundled locally in `www/vendor/pixi.min.js` with zero external CDN calls, nearest-neighbor pixel filtering, validated decoded `ImageSource` / `CanvasSource` uploads, `8×8` batched static terrain chunk containers, 4-corner isometric viewport frustum culling, cached topological depth sorting, pooled additive night amber streetlamp/window glows, and world-space pixel weather locked on pause.
-- **71 Dual-Resolution Pixel-Art Sprites:** Instant live toggle between **HD (`2×`, `128×64` base)** and **Retro (`1×`, `64×32` base)** (`59` × 4-frame `[construction, day, night, busy]` + `12` × 2-frame `[day, night]` nature & landmark strips).
-- **Coastal `sea` Terrain & Living Roads:** Auto-connecting deep coastal water with animated shoreline foam, river-mouth blending, ocean cross-section cutaway slabs on map borders, road-over-canal/sea auto-bridges, curb-offset streetlamps, and animated 4-way intersection traffic lights.
+- **71 Dual-Resolution Pixel-Art Sprites:** Instant live toggle between **HD (`2×`, `128×64` base)** and **Retro (`1×`, `64×32` base)** (`59` × 4-frame `[construction, day, night, busy]` + `12` × 2-frame `[day, night]` nature & landmark strips, seated flush into terrain diamonds).
+- **Coastal `sea` Terrain & Living Roads:** Static muted coastal slate-teal water palette matched to coastal sprites (Day & Night) with soft shoreline wet-sand/seafoam blending, flush 2:1 isometric ocean & canal border cross-sections, road-over-canal/sea auto-bridges, curb-offset streetlamps, and 4-way intersection traffic lights that strictly freeze on pause.
 - **Full Bilingual Parity (`EN` / `$` & `বাংলা` / `৳`):** Complete English (`Dawah`) and Bangla (`দাওয়াহ`) localization with South Asian *lakh*/*crore* grouping and Bangla digits.
-- **Campaign, Tutorial & Sandbox:** Interactive 6-step **Scenario 0 Tutorial**, **Scenarios 1–10**, and unlockable **Endless Sandbox** with a 40-second day clock (20s Morning + 20s Night at `1×`), scaled 1–10 day construction, **Popularity** (`জনপ্রিয়তা`), **Trust** (`আস্থা`), **100% Ikhlas** discount unlock, and **Dual Muslim** coupled simulation math.
+- **Campaign, Tutorial & Sandbox:** Interactive 6-step **Scenario 0 Tutorial**, sequential **Scenarios 1–10** campaign progression, and immediately playable **Endless Sandbox** with a 40-second day clock (20s Morning + 20s Night at `1×`), scaled 1–10 day construction, **Popularity** (`জনপ্রিয়তা`), **Trust** (`আস্থা`), **100% Ikhlas** discount unlock, and **Dual Muslim** coupled simulation math.
 - **4-Tab Custom Scenario Builder:** Paint terrains (including **Sea** with auto-bridges), stamp all **71 sprites** (with **Nature & Coast** filter tab), configure starting stats, victory goals, and declarative zero-`eval` `WHEN → THEN` logic rules, and share via lossless `.dawah.json` files or `DAWAH1:` Share Codes.
-- **Open Corner-HUD & Landscape UI:** Four floating corner clusters, a single expandable bottom-right **Build** (`🔨`) button, dirty-checked HUD DOM updates, and a zero-scroll 2-column landscape Main Menu.
+- **Tactile Rounded Corner-HUD & Landscape UI:** Four floating `6px–8px` rounded gold-beveled corner clusters, a circular icon-only `52×52` bottom-right **Build** (`🔨`) button, dirty-checked HUD DOM updates, and a zero-scroll 2-column landscape Main Menu.
 
 ---
 

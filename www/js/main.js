@@ -985,11 +985,6 @@ async function boot() {
         syncAmbientRain();
         ui.refreshAllVisible(getUIContext());
       },
-      onToggleDevUnlock: () => {
-        if (!config.ALLOW_DEV_UNLOCK_ALL) return;
-        progression = storage.setDevUnlockAll(!progression.devUnlockAll);
-        ui.refreshAllVisible(getUIContext());
-      },
       onSaveNow: () => persistActiveGame(),
       onResetAllSaves: () => {
         storage.resetAllSaveData();

@@ -9,8 +9,9 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title data-i18n="app.title">Dawah</title>
   <link rel="manifest" href="./manifest.webmanifest">
-  <link rel="icon" type="image/png" href="./favicon.png">
-  <link rel="apple-touch-icon" href="./assets/icon-192.png">
+  <link rel="icon" href="./favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" sizes="64x64" href="./favicon.png">
+  <link rel="apple-touch-icon" sizes="192x192" href="./assets/icon-192.png">
   <link rel="stylesheet" href="./css/style.css">
 </head>
 <body>
@@ -32,7 +33,7 @@
           <h1 class="menu-title" data-i18n="app.title">Dawah</h1>
           <p class="menu-sub" data-i18n="app.subtitle">16-Bit Halal Community &amp; Waqf Strategy</p>
           <div class="menu-brand-meta">
-            <span class="menu-version-tag pill pill-ok" data-i18n="app.versionTag">v2.4.1</span>
+            <span class="menu-version-tag pill pill-ok" data-i18n="app.versionTag">v2.5.0</span>
             <button type="button" id="btn-menu-lang" class="pixel-btn pixel-btn-gold menu-lang-btn" aria-label="Toggle Language and Currency">
               <span data-i18n="app.langToggleLabel">EN/$ | বাংলা/৳</span>
             </button>
@@ -54,9 +55,9 @@
             <span class="menu-btn-main" data-i18n="menu.customHub">Custom Scenarios &amp; Builder</span>
           </button>
 
-          <button type="button" id="btn-mm-endless" class="pixel-btn menu-btn" disabled>
+          <button type="button" id="btn-mm-endless" class="pixel-btn menu-btn">
             <span class="menu-btn-main" data-i18n="menu.endless">Endless Sandbox</span>
-            <span id="mm-endless-status" class="menu-btn-sub">0/10 Scenarios Completed</span>
+            <span id="mm-endless-status" class="menu-btn-sub" data-i18n="menu.endlessReady">Unlocked — Ready to Play</span>
           </button>
 
           <button type="button" id="btn-mm-guide" class="pixel-btn menu-btn">
@@ -73,7 +74,7 @@
 
           <a id="link-download-apk" class="apk-download-link menu-span-2" href="./downloads/islamic-dawah-tycoon.apk" download="islamic-dawah-tycoon.apk">
             <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M7 2 H9 V8 H12 L8 12 L4 8 H7 Z" fill="currentColor"/><rect x="3" y="13" width="10" height="2" fill="currentColor"/></svg>
-            <span data-i18n="menu.downloadApk">Download Android APK (v2.4.1)</span>
+            <span data-i18n="menu.downloadApk">Download Android APK (v2.5.0)</span>
           </a>
         </div>
       </div>
@@ -237,9 +238,13 @@
                     <span data-i18n="category.events">Events</span>
                   </button>
                 </div>
-                <button type="button" id="btn-build-fab" class="pixel-btn pixel-btn-gold build-fab-btn" aria-expanded="false" aria-label="Toggle Build Menu">
-                  <span id="build-fab-icon" aria-hidden="true">🔨</span>
-                  <span id="build-fab-label" data-i18n="hud.buildBtn">Build</span>
+                <button type="button" id="btn-build-fab" class="pixel-btn pixel-btn-gold build-fab-btn" aria-expanded="false" aria-label="Build" title="Build">
+                  <span id="build-fab-icon" class="build-fab-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                      <polygon points="3.6,18.2 12.6,9.2 14.8,11.4 5.8,20.4" fill="currentColor"/>
+                      <polygon points="10.4,4.2 13.4,4.2 19.8,10.6 19.8,13.6 17.2,16.2 14.6,13.6 15.6,12.6 11.4,8.4 10.4,9.4 7.8,6.8" fill="currentColor"/>
+                    </svg>
+                  </span>
                 </button>
               </div>
             </div>
@@ -438,7 +443,7 @@
         <div id="guide-apk-wrap" class="modal-actions">
           <a id="guide-download-apk" class="apk-download-link" href="./downloads/islamic-dawah-tycoon.apk" download="islamic-dawah-tycoon.apk">
             <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M7 2 H9 V8 H12 L8 12 L4 8 H7 Z" fill="currentColor"/><rect x="3" y="13" width="10" height="2" fill="currentColor"/></svg>
-            <span data-i18n="menu.downloadApk">Download Android APK (v2.4.1)</span>
+            <span data-i18n="menu.downloadApk">Download Android APK (v2.5.0)</span>
           </a>
         </div>
       </div>
@@ -532,7 +537,6 @@
         <div class="modal-section">
           <label class="modal-label" data-i18n="settings.advancedTitle">Data &amp; Progression</label>
           <div class="option-col">
-            <button type="button" id="btn-dev-unlock-toggle" class="pixel-btn" data-i18n="settings.devUnlock">Unlock All Scenarios</button>
             <button type="button" id="btn-reset-all-saves" class="pixel-btn pixel-btn-danger" data-i18n="pause.resetAll">Reset All Save Data</button>
           </div>
         </div>
@@ -546,7 +550,7 @@
           <h2 id="credits-modal-title" data-i18n="credits.title">Credits &amp; Transparency</h2>
           <button type="button" id="btn-credits-close" class="pixel-btn" data-i18n="menu.close">Close</button>
         </div>
-        <div class="menu-version-tag" data-i18n="app.versionTag">v2.4.1</div>
+        <div class="menu-version-tag" data-i18n="app.versionTag">v2.5.0</div>
 
         <div class="credits-divider" aria-hidden="true">
           <span class="credits-line"></span>

@@ -1,4 +1,4 @@
-# Store Listing & Submission Metadata — Dawah (`v2.4.1`)
+# Store Listing & Submission Metadata — Dawah (`v2.5.0`)
 
 Ready-to-upload store listing reference for **Google Play Console** and **F-Droid** (`fastlane/metadata/android/`).
 
@@ -13,7 +13,7 @@ Ready-to-upload store listing reference for **Google Play Console** and **F-Droi
 | **App Title (English `en-US`)** | `Dawah` |
 | **App Title (Bangla `bn-BD`)** | `দাওয়াহ` |
 | **Application ID / Package Name** | `com.islamicdawah.tycoon` |
-| **Version** | `2.4.1` (`versionCode: 6`) |
+| **Version** | `2.5.0` (`versionCode: 250`) |
 | **Category** | Games → Strategy / Simulation |
 | **Orientation** | Landscape (`sensorLandscape`) |
 | **Price / Monetization** | Free • Zero Ads • Zero In-App Purchases |
@@ -33,12 +33,14 @@ All machine-readable store texts are structured in [`fastlane/metadata/android/`
   - [`fastlane/metadata/android/en-US/title.txt`](./fastlane/metadata/android/en-US/title.txt) (<= 30 chars)
   - [`fastlane/metadata/android/en-US/short_description.txt`](./fastlane/metadata/android/en-US/short_description.txt) (<= 80 chars)
   - [`fastlane/metadata/android/en-US/full_description.txt`](./fastlane/metadata/android/en-US/full_description.txt) (<= 4000 chars)
-  - [`fastlane/metadata/android/en-US/changelogs/default.txt`](./fastlane/metadata/android/en-US/changelogs/default.txt) (<= 500 chars)
+  - [`fastlane/metadata/android/en-US/changelogs/250.txt`](./fastlane/metadata/android/en-US/changelogs/250.txt) & [`default.txt`](./fastlane/metadata/android/en-US/changelogs/default.txt) (<= 500 chars)
+  - [`fastlane/metadata/android/en-US/images/icon.png`](./fastlane/metadata/android/en-US/images/icon.png) (`512×512` RGB)
 - **Bangla (`bn-BD`):**
   - [`fastlane/metadata/android/bn-BD/title.txt`](./fastlane/metadata/android/bn-BD/title.txt) (<= 30 chars)
   - [`fastlane/metadata/android/bn-BD/short_description.txt`](./fastlane/metadata/android/bn-BD/short_description.txt) (<= 80 chars)
   - [`fastlane/metadata/android/bn-BD/full_description.txt`](./fastlane/metadata/android/bn-BD/full_description.txt) (<= 4000 chars)
-  - [`fastlane/metadata/android/bn-BD/changelogs/default.txt`](./fastlane/metadata/android/bn-BD/changelogs/default.txt) (<= 500 chars)
+  - [`fastlane/metadata/android/bn-BD/changelogs/250.txt`](./fastlane/metadata/android/bn-BD/changelogs/250.txt) & [`default.txt`](./fastlane/metadata/android/bn-BD/changelogs/default.txt) (<= 500 chars)
+  - [`fastlane/metadata/android/bn-BD/images/icon.png`](./fastlane/metadata/android/bn-BD/images/icon.png) (`512×512` RGB)
 
 ---
 

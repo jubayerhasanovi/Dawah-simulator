@@ -2,14 +2,20 @@
 node_modules/
 .venv/
 
-# Raw sprite archive ZIPs & compiled Android binaries
+# Raw sprite archive ZIPs, uncropped root upload icons & compiled Android binaries
 /*.zip
+/*.jpg
+/*.jpeg
+/*.JPG
+/*.JPEG
+releases/
 *.apk
 *.aab
 www/downloads/*.apk
 www/downloads/*.aab
 
 # Android signing keys & keystores (never commit)
+keystore/
 *.jks
 *.keystore
 key.properties

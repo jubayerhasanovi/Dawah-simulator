@@ -4,14 +4,16 @@
  * for instant offline Android & PC play. Strictly zero audio assets.
  */
 
-const CACHE_NAME = 'icdt-pwa-v2.4.1';
+const CACHE_NAME = 'icdt-pwa-v2.5.0';
 
 const PRECACHE_ASSETS = [
   './',
   './index.html',
   './manifest.json',
   './manifest.webmanifest',
+  './favicon.ico',
   './favicon.png',
+  './assets/app-icon.png',
   './assets/icon-192.png',
   './assets/icon-512.png',
   './css/style.css',

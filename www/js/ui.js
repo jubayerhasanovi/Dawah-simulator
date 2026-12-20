@@ -35,6 +35,8 @@ export const ICONS = Object.freeze({
   shield: '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 1 L14 3 L14 8 C14 11.5 11 14 8 15 C5 14 2 11.5 2 8 L2 3 Z" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>',
   flag: '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><line x1="3" y1="2" x2="3" y2="15" stroke="currentColor" stroke-width="1.8"/><polygon points="4,2 14,5 4,9" fill="currentColor"/></svg>',
   pulse: '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><polyline points="1,9 4,9 6,3 9,13 11,7 15,7" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>',
+  hammer: '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><polygon points="3.6,18.2 12.6,9.2 14.8,11.4 5.8,20.4" fill="currentColor"/><polygon points="10.4,4.2 13.4,4.2 19.8,10.6 19.8,13.6 17.2,16.2 14.6,13.6 15.6,12.6 11.4,8.4 10.4,9.4 7.8,6.8" fill="currentColor"/></svg>',
+  closeX: '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M6.4 4.3 L12 9.9 L17.6 4.3 L19.7 6.4 L14.1 12 L19.7 17.6 L17.6 19.7 L12 14.1 L6.4 19.7 L4.3 17.6 L9.9 12 L4.3 6.4 Z" fill="currentColor"/></svg>',
 });
 
 /**
@@ -520,7 +522,6 @@ export class GameUI {
       el('settings-modal')?.classList.add('hidden');
       this.cb.onRestartScenario?.();
     });
-    el('btn-dev-unlock-toggle')?.addEventListener('click', () => this.cb.onToggleDevUnlock?.());
     el('btn-reset-all-saves')?.addEventListener('click', () => {
       if (!this.resetAllArmed) {
         this.resetAllArmed = true;
@@ -661,9 +662,7 @@ export class GameUI {
       if (!unlocked) {
         const b = document.createElement('span');
         b.className = 'pill pill-err';
-        b.textContent = i18n.t('menu.endlessProgress', {
-          done: (progression?.completedScenarios || []).length,
-        });
+        b.textContent = i18n.t('scenario.lockedBadge');
         badgeWrap.appendChild(b);
       }
       top.appendChild(badgeWrap);
@@ -692,7 +691,12 @@ export class GameUI {
       startBtn.type = 'button';
       startBtn.className = `pixel-btn ${unlocked ? 'pixel-btn-gold' : ''}`;
       startBtn.disabled = !unlocked;
-      startBtn.textContent = unlocked ? i18n.t('scenario.start') : i18n.t('menu.endlessLocked');
+      const prevNum = scenarios.getScenarioUnlockPrevNumber(sc.id);
+      startBtn.textContent = unlocked
+        ? i18n.t('scenario.start')
+        : prevNum > 0
+          ? i18n.t('scenario.unlockPrev', { prev: i18n.formatNumber(prevNum) })
+          : i18n.t('scenario.lockedBadge');
       startBtn.addEventListener('click', () => {
         if (!unlocked) return;
         el('scenarios-modal')?.classList.add('hidden');
@@ -1070,7 +1074,6 @@ export class GameUI {
     const drawer = el('dock-drawer');
     const fab = el('btn-build-fab');
     const fabIcon = el('build-fab-icon');
-    const fabLbl = el('build-fab-label');
 
     if (dock) {
       dock.classList.toggle('is-closed', !this.buildMenuOpen);
@@ -1083,14 +1086,15 @@ export class GameUI {
       drawer.classList.toggle('hidden', !showTray);
       drawer.setAttribute('aria-hidden', showTray ? 'false' : 'true');
     }
+    const accessibleLabel = i18n.t(this.buildMenuOpen ? 'hud.closeBuildBtn' : 'hud.buildBtn');
     if (fab) {
       fab.setAttribute('aria-expanded', this.buildMenuOpen ? 'true' : 'false');
+      fab.setAttribute('aria-label', accessibleLabel);
+      fab.setAttribute('title', accessibleLabel);
       fab.classList.toggle('is-open', this.buildMenuOpen);
     }
-    if (fabIcon) fabIcon.textContent = this.buildMenuOpen ? '✕' : '🔨';
-    if (fabLbl) {
-      fabLbl.textContent = i18n.t(this.buildMenuOpen ? 'hud.closeBuildBtn' : 'hud.buildBtn');
-      fabLbl.setAttribute('data-i18n', this.buildMenuOpen ? 'hud.closeBuildBtn' : 'hud.buildBtn');
+    if (fabIcon) {
+      fabIcon.innerHTML = this.buildMenuOpen ? ICONS.closeX : ICONS.hammer;
     }
   }
 
@@ -1878,11 +1882,6 @@ export class GameUI {
 
     el('btn-settings-grid')?.classList.toggle('is-active', Boolean(ctx.scene?.showGridLines));
     el('btn-settings-districts')?.classList.toggle('is-active', Boolean(ctx.scene?.showDistrictOverlay));
-    const devUnlockBtn = el('btn-dev-unlock-toggle');
-    if (devUnlockBtn) {
-      devUnlockBtn.classList.toggle('hidden', !config.ALLOW_DEV_UNLOCK_ALL);
-      devUnlockBtn.classList.toggle('is-active', Boolean(config.ALLOW_DEV_UNLOCK_ALL && ctx.progression?.devUnlockAll));
-    }
 
     const hapticsOn = ctx.hapticsEnabled !== false;
     this.hapticsEnabled = hapticsOn;

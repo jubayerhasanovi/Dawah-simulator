@@ -174,8 +174,7 @@ export function getDefaultProgression() {
   return {
     version: SAVE_SCHEMA_VERSION,
     completedScenarios: [],
-    endlessUnlocked: false,
-    devUnlockAll: false,
+    endlessUnlocked: true,
     tutorialCompleted: false,
     firstLaunchSeen: false,
   };
@@ -196,12 +195,10 @@ export function loadProgression(backend = null) {
       )
     )
   );
-  const devUnlockAll = Boolean(parsed.devUnlockAll);
   const next = {
     version: SAVE_SCHEMA_VERSION,
     completedScenarios: completed,
-    devUnlockAll,
-    endlessUnlocked: false,
+    endlessUnlocked: true,
     tutorialCompleted: Boolean(parsed.tutorialCompleted),
     firstLaunchSeen: Boolean(parsed.firstLaunchSeen),
   };
@@ -221,8 +218,7 @@ export function saveProgression(progression, backend = null) {
   const next = {
     version: SAVE_SCHEMA_VERSION,
     completedScenarios: completed,
-    devUnlockAll: Boolean(progression?.devUnlockAll),
-    endlessUnlocked: false,
+    endlessUnlocked: true,
     tutorialCompleted: Boolean(progression?.tutorialCompleted),
     firstLaunchSeen: Boolean(progression?.firstLaunchSeen),
   };
@@ -252,12 +248,6 @@ export function markTutorialCompleted(backend = null) {
 export function markFirstLaunchSeen(backend = null) {
   const prog = loadProgression(backend);
   prog.firstLaunchSeen = true;
-  return saveProgression(prog, backend);
-}
-
-export function setDevUnlockAll(enabled, backend = null) {
-  const prog = loadProgression(backend);
-  prog.devUnlockAll = Boolean(enabled);
   return saveProgression(prog, backend);
 }
 

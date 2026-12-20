@@ -170,17 +170,31 @@ export function getNextScenarioId(currentId) {
   return scenariosList[idx + 1].id;
 }
 
-export function isEndlessUnlocked(progression) {
-  if (!progression) return false;
-  if (ALLOW_DEV_UNLOCK_ALL && progression.devUnlockAll === true) return true;
-  const done = new Set(Array.isArray(progression.completedScenarios) ? progression.completedScenarios : []);
-  return CAMPAIGN_SCENARIO_IDS.every((id) => done.has(id));
+export function isEndlessUnlocked() {
+  return true;
+}
+
+export function getScenarioUnlockPrevNumber(scenarioId) {
+  const idx = CAMPAIGN_SCENARIO_IDS.indexOf(scenarioId);
+  return idx > 0 ? idx : 0;
 }
 
 export function isScenarioUnlocked(scenarioId, progression) {
   if (customScenariosById.has(scenarioId)) return true;
   if (scenarioId === 'endless') {
     return isEndlessUnlocked(progression);
+  }
+  if (scenarioId === TUTORIAL_SCENARIO_ID || scenarioId === 's1') {
+    return Boolean(scenariosById.has(scenarioId));
+  }
+  const idx = CAMPAIGN_SCENARIO_IDS.indexOf(scenarioId);
+  if (idx > 0) {
+    if (ALLOW_DEV_UNLOCK_ALL && progression?.devUnlockAll === true) return true;
+    const done = new Set(
+      Array.isArray(progression?.completedScenarios) ? progression.completedScenarios : []
+    );
+    const prevId = CAMPAIGN_SCENARIO_IDS[idx - 1];
+    return done.has(prevId) || done.has(scenarioId);
   }
   return Boolean(scenariosById.has(scenarioId));
 }

@@ -318,6 +318,7 @@ export class IsometricRenderer {
     this.popups = [];
     this.weatherEnabled = true;
     this._trafficClockSec = 0;
+    this._waterClockSec = 0;
     this._initWeatherPools();
 
     // GPU Resource Caches
@@ -1567,7 +1568,7 @@ export class IsometricRenderer {
     g.stroke({ width: scale, color: 0xf8f2e2, alpha: 0.16 });
   }
 
-  _syncEarthSlab(scene) {
+  _syncEarthSlab(scene, isNight = false) {
     const mapW = scene.width;
     const mapH = scene.height;
     let h = hashStep(2166136261 | 0, (mapW << 12) | mapH);
@@ -1579,7 +1580,7 @@ export class IsometricRenderer {
       const t = scene.tiles[gy][mapW - 1];
       h = hashStep(h, (t.terrain === 'sea' ? 4 : t.terrain === 'water' ? 3 : t.isBridge ? (t.bridgeOver === 'sea' ? 5 : 2) : (t.terrain === 'road' || t.terrain === 'plaza' || t.terrain === 'sidewalk') ? 1 : 0));
     }
-    const key = `${h}_${this.resolutionMode}`;
+    const key = `${h}_${isNight ? 'n' : 'd'}_${this.resolutionMode}`;
     if (key === this._slabHash) return;
     this._slabHash = key;
 
@@ -1596,6 +1597,20 @@ export class IsometricRenderer {
       g.poly([x1, y1 + yOff1, x2, y2 + yOff1, x2, y2 + yOff2, x1, y1 + yOff2]).fill({ color, alpha });
     };
 
+    // Draw a skewed 2:1 isometric parallelogram strictly flush inside [t0..t1] x [yOff1..yOff2] of the sloped slab face
+    const drawSubQuad = (x1, y1, x2, y2, t0, t1, yOff1, yOff2, color, alpha = 1) => {
+      const sx1 = x1 + (x2 - x1) * t0;
+      const sy1 = y1 + (y2 - y1) * t0;
+      const sx2 = x1 + (x2 - x1) * t1;
+      const sy2 = y1 + (y2 - y1) * t1;
+      g.poly([
+        sx1, sy1 + yOff1,
+        sx2, sy2 + yOff1,
+        sx2, sy2 + yOff2,
+        sx1, sy1 + yOff2,
+      ]).fill({ color, alpha });
+    };
+
     const leftV = gridToWorld(0, mapH - 1, this.resolutionMode);
     const botV = gridToWorld(mapW - 1, mapH - 1, this.resolutionMode);
     const rightV = gridToWorld(mapW - 1, 0, this.resolutionMode);
@@ -1606,30 +1621,70 @@ export class IsometricRenderer {
       botV.x, botV.y + tileH + slabDepth - 2 * scale,
     ]).fill({ color: 0x040a0e, alpha: 0.42 });
 
-    const drawCulvert = (mx, my, xDir) => {
-      const cw = 8 * scale;
-      const ch = 7 * scale;
-      const skew = xDir * 2 * scale;
-      g.rect(Math.round(mx - cw / 2), Math.round(my + 2 * scale), cw, ch + scale).fill({ color: 0x8b4e38 });
-      g.rect(Math.round(mx - cw / 2), Math.round(my + 2 * scale), cw, scale).fill({ color: 0x6a3a29 });
-      g.rect(Math.round(mx - cw / 2 + scale), Math.round(my + 3 * scale), cw - 2 * scale, ch).fill({ color: 0x152834 });
-      for (let bx = -1; bx <= 1; bx++) {
-        g.rect(Math.round(mx + bx * 2 * scale), Math.round(my + 3 * scale), scale, ch).fill({ color: 0x263038 });
+    const isCanalLike = (tx, ty) => {
+      if (tx < 0 || ty < 0 || tx >= mapW || ty >= mapH) return false;
+      const t = scene.tiles[ty][tx];
+      return Boolean(t && (t.terrain === 'water' || t.terrain === 'sea' || t.isBridge));
+    };
+
+    // Flush 2:1 skewed parallelogram canal cross-section inside the geological slab wall (zero protruding pixels)
+    const drawCanalCrossSection = (x1, y1, x2, y2, isRightEdge, hasWaterStart, hasWaterEnd) => {
+      const t0 = hasWaterStart ? 0.0 : 0.14;
+      const t1 = hasWaterEnd ? 1.0 : 0.86;
+      const canalMidY = lipH + Math.round(soilH * 0.65);
+      const canalBedY = lipH + soilH + Math.round(bedrockH * 0.36);
+      const siltBotY = Math.min(slabDepth - baseH, canalBedY + Math.max(2, Math.round(scale * 1.2)));
+
+      // Dressing stone retaining walls on land-bordering sides
+      const wallCol = isRightEdge ? 0x574c3f : 0x6b5d4d;
+      if (!hasWaterStart) {
+        drawSubQuad(x1, y1, x2, y2, 0.08, 0.14, 0, siltBotY, wallCol, 1);
       }
-      g.rect(Math.round(mx - cw / 2 + scale + skew * 0.1), Math.round(my + 3 * scale + ch - 2 * scale), cw - 2 * scale, 2 * scale).fill({ color: 0x5a9cb5 });
+      if (!hasWaterEnd) {
+        drawSubQuad(x1, y1, x2, y2, 0.86, 0.92, 0, siltBotY, wallCol, 1);
+      }
+
+      // Skewed 2:1 canal water strata flush with the top edge and slab face
+      const surfCol = isNight
+        ? (isRightEdge ? 0x2a4f61 : 0x346177)
+        : (isRightEdge ? 0x4b8099 : 0x5e97b0);
+      const upperWaterCol = isNight
+        ? (isRightEdge ? 0x1e3c4d : 0x25495c)
+        : (isRightEdge ? 0x2d5d75 : 0x3b738f);
+      const deepWaterCol = isNight
+        ? (isRightEdge ? 0x142a37 : 0x193444)
+        : (isRightEdge ? 0x1f4457 : 0x28556b);
+      const glintCol = isNight
+        ? (isRightEdge ? 0x4a7385 : 0x5c899c)
+        : (isRightEdge ? 0x7cb3c7 : 0x93c5d6);
+
+      drawSubQuad(x1, y1, x2, y2, t0, t1, 0, lipH, surfCol, 0.94);
+      drawSubQuad(x1, y1, x2, y2, t0, t1, lipH, canalMidY, upperWaterCol, 0.93);
+      drawSubQuad(x1, y1, x2, y2, t0, t1, canalMidY, canalBedY, deepWaterCol, 0.95);
+      drawSubQuad(x1, y1, x2, y2, t0, t1, canalBedY, siltBotY, isRightEdge ? 0x343937 : 0x434946, 1);
+      if (t1 - t0 > 0.28) {
+        drawSubQuad(x1, y1, x2, y2, t0 + 0.10, t1 - 0.10, lipH, lipH + Math.max(1, scale), glintCol, 0.36);
+      }
     };
 
     const drawOceanCrossSection = (x1, y1, x2, y2, isRightEdge) => {
       const midY = lipH + soilH + Math.round(bedrockH * 0.45);
       const bedTopY = slabDepth - baseH * 2;
-      drawQuad(x1, y1, x2, y2, 0, lipH, isRightEdge ? 0x3892b0 : 0x52b2ce, isRightEdge ? 0.86 : 0.88);
-      drawQuad(x1, y1, x2, y2, lipH, midY, isRightEdge ? 0x10445e : 0x185c7a, isRightEdge ? 0.82 : 0.78);
-      drawQuad(x1, y1, x2, y2, midY, bedTopY, isRightEdge ? 0x082234 : 0x0b2e44, isRightEdge ? 0.90 : 0.88);
-      drawQuad(x1, y1, x2, y2, bedTopY, slabDepth, isRightEdge ? 0x121e24 : 0x1c2b33, 1);
-      g.rect(Math.round((x1 + x2) / 2 - 4 * scale), Math.round((y1 + y2) / 2 + lipH + scale), 3 * scale, scale)
-        .fill({ color: isRightEdge ? 0x76c6de : 0x9adef0, alpha: isRightEdge ? 0.24 : 0.28 });
-      g.rect(Math.round((x1 + x2) / 2 + 2 * scale), Math.round((y1 + y2) / 2 + midY - 2 * scale), 2 * scale, scale)
-        .fill({ color: isRightEdge ? 0x76c6de : 0x9adef0, alpha: isRightEdge ? 0.24 : 0.28 });
+      if (isNight) {
+        drawQuad(x1, y1, x2, y2, 0, lipH, isRightEdge ? 0x244352 : 0x2d5263, isRightEdge ? 0.90 : 0.92);
+        drawQuad(x1, y1, x2, y2, lipH, midY, isRightEdge ? 0x19313f : 0x203d4d, isRightEdge ? 0.88 : 0.86);
+        drawQuad(x1, y1, x2, y2, midY, bedTopY, isRightEdge ? 0x0e1e29 : 0x132734, isRightEdge ? 0.93 : 0.91);
+        drawQuad(x1, y1, x2, y2, bedTopY, slabDepth, isRightEdge ? 0x0b1218 : 0x101920, 1);
+        drawSubQuad(x1, y1, x2, y2, 0.34, 0.46, lipH + scale, lipH + 2 * scale, isRightEdge ? 0x385966 : 0x466c7a, 0.24);
+        drawSubQuad(x1, y1, x2, y2, 0.56, 0.66, midY - 2 * scale, midY - scale, isRightEdge ? 0x385966 : 0x466c7a, 0.22);
+      } else {
+        drawQuad(x1, y1, x2, y2, 0, lipH, isRightEdge ? 0x456e78 : 0x517d87, isRightEdge ? 0.90 : 0.92);
+        drawQuad(x1, y1, x2, y2, lipH, midY, isRightEdge ? 0x31525e : 0x3c626f, isRightEdge ? 0.88 : 0.85);
+        drawQuad(x1, y1, x2, y2, midY, bedTopY, isRightEdge ? 0x1e3540 : 0x26424f, isRightEdge ? 0.92 : 0.90);
+        drawQuad(x1, y1, x2, y2, bedTopY, slabDepth, isRightEdge ? 0x131f24 : 0x1b2a30, 1);
+        drawSubQuad(x1, y1, x2, y2, 0.34, 0.46, lipH + scale, lipH + 2 * scale, isRightEdge ? 0x658d95 : 0x7aa2aa, 0.25);
+        drawSubQuad(x1, y1, x2, y2, 0.56, 0.66, midY - 2 * scale, midY - scale, isRightEdge ? 0x658d95 : 0x7aa2aa, 0.22);
+      }
     };
 
     for (let gx = 0; gx < mapW; gx++) {
@@ -1651,8 +1706,18 @@ export class IsometricRenderer {
       drawQuad(x1, y1, x2, y2, lipH, lipH + soilH, 0x6e4e35);
       drawQuad(x1, y1, x2, y2, lipH + soilH, lipH + soilH + bedrockH, 0x3d4650);
       drawQuad(x1, y1, x2, y2, lipH + soilH + bedrockH, lipH + soilH + bedrockH + baseH, 0x1d232b);
-      g.rect(Math.round((x1 + x2) / 2), Math.round((y1 + y2) / 2 + lipH + soilH), scale, bedrockH).fill({ color: 0x293038 });
-      if (isWater) drawCulvert((x1 + x2) / 2, (y1 + y2) / 2, -1);
+      drawSubQuad(x1, y1, x2, y2, 0.49, 0.52, lipH + soilH, lipH + soilH + bedrockH, 0x293038);
+      if (isWater) {
+        drawCanalCrossSection(
+          x1,
+          y1,
+          x2,
+          y2,
+          false,
+          isCanalLike(gx - 1, mapH - 1),
+          isCanalLike(gx + 1, mapH - 1)
+        );
+      }
     }
 
     for (let gy = 0; gy < mapH; gy++) {
@@ -1674,8 +1739,18 @@ export class IsometricRenderer {
       drawQuad(x1, y1, x2, y2, lipH, lipH + soilH, 0x543a26);
       drawQuad(x1, y1, x2, y2, lipH + soilH, lipH + soilH + bedrockH, 0x283039);
       drawQuad(x1, y1, x2, y2, lipH + soilH + bedrockH, lipH + soilH + bedrockH + baseH, 0x161b22);
-      g.rect(Math.round((x1 + x2) / 2), Math.round((y1 + y2) / 2 + lipH + soilH), scale, bedrockH).fill({ color: 0x1b2229 });
-      if (isWater) drawCulvert((x1 + x2) / 2, (y1 + y2) / 2, 1);
+      drawSubQuad(x1, y1, x2, y2, 0.49, 0.52, lipH + soilH, lipH + soilH + bedrockH, 0x1b2229);
+      if (isWater) {
+        drawCanalCrossSection(
+          x1,
+          y1,
+          x2,
+          y2,
+          true,
+          isCanalLike(mapW - 1, gy + 1),
+          isCanalLike(mapW - 1, gy - 1)
+        );
+      }
     }
   }
 
@@ -1726,6 +1801,7 @@ export class IsometricRenderer {
           const tile = scene.tiles[gy][gx];
           let key0 = null;
           let key1 = null;
+          let isSeaEntry = false;
           if (tile.terrain === 'sea') {
             const n = isSeaConnAt(gx, gy - 1);
             const s = isSeaConnAt(gx, gy + 1);
@@ -1733,6 +1809,7 @@ export class IsometricRenderer {
             const w = isSeaConnAt(gx - 1, gy);
             key0 = resolveSeaVariant(n, s, e, w, 0);
             key1 = resolveSeaVariant(n, s, e, w, 1);
+            isSeaEntry = true;
           } else if (tile.terrain === 'water') {
             const n = isWaterConnAt(gx, gy - 1);
             const s = isWaterConnAt(gx, gy + 1);
@@ -1752,6 +1829,7 @@ export class IsometricRenderer {
             const isSea = tile.bridgeOver === 'sea';
             key0 = resolveBridgeVariant(rN, rS, rE, rW, 0, wN, wS, wE, wW, isSea);
             key1 = resolveBridgeVariant(rN, rS, rE, rW, 1, wN, wS, wE, wW, isSea);
+            isSeaEntry = isSea;
           }
           if (!key0) continue;
           const tex0 = this._tileTextures.get(key0);
@@ -1766,6 +1844,7 @@ export class IsometricRenderer {
             gy,
             worldX: pos.x,
             worldY: pos.y,
+            isSea: isSeaEntry,
             tex0,
             tex1: this._tileTextures.get(key1) || tex0,
           });
@@ -2248,9 +2327,10 @@ export class IsometricRenderer {
     const isBusyNight =
       isNight && (Boolean(scene?.isBusyNight) || scene?.defaultFrameIndex === FRAME_INDEX.BUSY);
     const weather = this.weatherEnabled ? (scene?.weatherVisual || null) : null;
-    const stepDt = scene?.simPaused ? 0 : Math.min(0.05, Math.max(0, dtSec));
+    const stepDt = (scene?.simPaused || scene?.simSpeed === 0) ? 0 : Math.min(0.05, Math.max(0, dtSec));
     if (stepDt > 0 && (scene?.simSpeed === undefined || scene.simSpeed > 0)) {
       this._trafficClockSec += stepDt;
+      this._waterClockSec += stepDt;
     }
 
     // 1. Screen-space atmospheric horizon backdrop
@@ -2294,7 +2374,7 @@ export class IsometricRenderer {
     const mapH = scene.height;
     const effZoom = this.getEffectiveZoom();
     const { tileW, tileH, halfW, halfH, scale } = this.tileMetrics;
-    const waterFrame = Math.floor(nowMs / 700) % 2;
+    const waterFrame = Math.floor(this._waterClockSec / 0.7) % 2;
 
     // Pixel-snapped camera transform in CSS screen pixels (not double-multiplied by devicePixelRatio)
     const snapTx = Math.round((screenW / 2 - this.camera.x * effZoom) * dpr) / dpr;
@@ -2352,7 +2432,10 @@ export class IsometricRenderer {
           e.gy <= gridBounds.maxGy);
       e.sprite.visible = vis;
       if (vis) {
-        const wantTex = waterFrame === 0 ? e.tex0 : e.tex1;
+        // Sea tiles are 100% static (switching strictly on Day/Night); canal shimmer freezes when paused
+        const wantTex = e.isSea
+          ? (isNight ? e.tex1 : e.tex0)
+          : (waterFrame === 0 ? e.tex0 : e.tex1);
         if (e.sprite.texture !== wantTex) e.sprite.texture = wantTex;
       }
     }
@@ -2572,7 +2655,8 @@ export class IsometricRenderer {
 
         const isFlush = isGroundFlushSprite(item.spriteKey);
         const footprintScale = isFlush ? 1.0 : 0.88;
-        const offsetY = isFlush ? 0 : Math.round(-(1 - footprintScale) * (size * tileH * 0.5));
+        // Seat groundFlush nature/landmark sprites (+2px HD / +1px Retro) dead-flat into the ground diamond
+        const offsetY = isFlush ? scale : Math.round(-(1 - footprintScale) * (size * tileH * 0.5));
         const signX = item.facing === FACING_DIRECTIONS.SE ? -1 : 1;
 
         rec.sprite.position.set(Math.round(bottom.x), Math.round(bottom.y + offsetY));
@@ -2638,8 +2722,8 @@ export class IsometricRenderer {
     for (let i = leaseIdx; i < this._leaseTagPool.length; i++) this._leaseTagPool[i].c.visible = false;
     for (let i = badgeIdx; i < this._buildBadgePool.length; i++) this._buildBadgePool[i].c.visible = false;
 
-    // 6. Geological earth slab & translucent ocean border cutaway
-    this._syncEarthSlab(scene);
+    // 6. Geological earth slab & translucent ocean/canal border cutaway
+    this._syncEarthSlab(scene, isNight);
 
     // 7. Tutorial bouncing geometric gold pixel arrow
     if (scene.tutorialHighlight && Number.isFinite(scene.tutorialHighlight.gx)) {

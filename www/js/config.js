@@ -3,8 +3,8 @@
  * Pure ES6 module — zero side effects, zero audio, strict 71-sprite dual-resolution catalog.
  */
 
-export const GAME_VERSION = '2.4.1';
-export const ALLOW_DEV_UNLOCK_ALL = true;
+export const GAME_VERSION = '2.5.0';
+export const ALLOW_DEV_UNLOCK_ALL = false;
 export const STORAGE_KEY_PREFIX = 'icdt_v1_';
 
 // Dual-resolution configuration ('hd' 2x default, 'retro' 1x classic)

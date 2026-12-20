@@ -120,7 +120,8 @@ export function resolveWaterVariant(hasN, hasS, hasE, hasW, frame = 0) {
 /**
  * Resolve auto-connecting coastal sea tile key from 4 cardinal water/sea neighbors.
  * Bitmask: N=1 (gy-1), S=2 (gy+1), E=4 (gx+1), W=8 (gx-1).
- * A bit of 0 indicates a land edge where shoreline sand & animated surf foam render.
+ * A bit of 0 indicates a land edge where damp coastal sand & soft static seafoam render.
+ * Note: Sea tiles are 100% static (zero procedural animation); frame 0 = Day palette, frame 1 = Night palette.
  */
 export function resolveSeaVariant(hasWaterN, hasWaterS, hasWaterE, hasWaterW, frame = 0) {
   const f = frame & 1;
@@ -520,19 +521,32 @@ function buildWaterTile(frame, mask, metrics) {
   });
 }
 
-function paintSeaPixel(x, y, sx, sy, frame) {
-  // Deep coastal teal-blue pixel art with slow animated crests (zero living creatures)
-  const swell = ((sx * 2 + sy + frame * 3) % 11 === 0) && hash2D(sx, sy, 910 + frame) > 0.45;
-  const crest = ((sx - sy * 2 + frame * 4) % 17 === 0) && hash2D(sx, sy, 950 + frame) > 0.68;
-  if (crest) return '#76bfd6';
-  if (swell) return '#3d88a8';
-  const r = hash2D(sx, sy, 990 + frame);
-  if (r > 0.82) return '#215f80';
-  return (sx + sy) % 2 === 0 ? '#1b506d' : '#174660';
+function paintSeaPixel(x, y, sx, sy, isNight = false) {
+  // Static muted coastal slate-teal palette sampled from nat_lighthouse_pier & nat_mangrove_cluster
+  // (frame 0 = Day coastal slate-teal, frame 1 = Night coastal slate-teal; zero time-based animation)
+  const swell = ((sx * 2 + sy) % 11 === 0) && hash2D(sx, sy, 910) > 0.48;
+  const crest = ((sx - sy * 2) % 17 === 0) && hash2D(sx, sy, 950) > 0.72;
+  const r = hash2D(sx, sy, 990);
+  const checker = (sx + sy) % 2 === 0;
+
+  if (isNight) {
+    if (crest) return '#355c6e';
+    if (swell) return '#2c5063';
+    if (r > 0.80) return '#294c5e';
+    if (r < 0.18) return '#203c4e';
+    return checker ? '#244557' : '#224052';
+  }
+
+  if (crest) return '#5c8892';
+  if (swell) return '#4f7d87';
+  if (r > 0.78) return '#4a7582';
+  if (r < 0.20) return '#3f6472';
+  return checker ? '#46707c' : '#426875';
 }
 
 function buildSeaTile(frame, mask, metrics) {
   const { tileW, tileH, scale } = metrics;
+  const isNight = (frame & 1) === 1;
   const hasN = Boolean(mask & 1);
   const hasS = Boolean(mask & 2);
   const hasE = Boolean(mask & 4);
@@ -543,7 +557,7 @@ function buildSeaTile(frame, mask, metrics) {
     const sy = Math.floor(y / scale);
     const { u, v } = toIsoUV(x, y, tileW, tileH);
     const checker = (sx + sy) % 2 === 0;
-    const foamWave = Math.sin((sx + sy * 0.7) * 0.65 + frame * 1.9) > -0.15;
+    const foamGrain = Math.sin((sx + sy * 0.7) * 0.62) > -0.1;
 
     // Distance to nearest land-bordering edge (0..0.5)
     let landDist = 1;
@@ -553,27 +567,31 @@ function buildSeaTile(frame, mask, metrics) {
     if (!hasE) landDist = Math.min(landDist, 1 - u);
 
     if (landDist < 0.055) {
-      // Damp sandy coastal rim
-      return checker ? '#c9b489' : '#b29b70';
+      // Muted wet-sand coastal rim
+      if (isNight) return checker ? '#5c5648' : '#4e493d';
+      return checker ? '#aea07f' : '#9a8c6c';
     }
-    if (landDist < 0.13) {
-      // Animated white & pale-cyan pixel shoreline foam
-      const innerShift = frame === 0 ? 0.095 : 0.115;
-      if (landDist < innerShift && foamWave) {
-        return checker ? '#e8f8fc' : '#b6e8f4';
+    if (landDist < 0.125) {
+      // Static soft muted seafoam / wet-sand blend (never flashes or animates)
+      if (landDist < 0.095 && foamGrain) {
+        if (isNight) return checker ? '#5d7b84' : '#4e6c76';
+        return checker ? '#9cb8ba' : '#85a4a9';
       }
-      if (foamWave && hash2D(sx, sy, 1020 + frame) > 0.35) {
-        return '#b6e8f4';
+      if (foamGrain && hash2D(sx, sy, 1020) > 0.42) {
+        return isNight ? '#4b6973' : '#7e9fa5';
       }
-      return '#4a98b5';
+      return isNight ? '#2f5565' : '#53808a';
     }
     if (landDist < 0.21) {
-      // Shallow turquoise surf blending into deep coastal water
-      if (hash2D(sx, sy, 1040 + frame) > 0.78) return '#84d0e4';
-      return checker ? '#2d7a99' : '#256c89';
+      // Shallow muted coastal shelf blending seamlessly into coastal slate-teal
+      if (hash2D(sx, sy, 1040) > 0.80) {
+        return isNight ? '#3c6373' : '#65919a';
+      }
+      if (isNight) return checker ? '#2a4e5f' : '#264758';
+      return checker ? '#4d7984' : '#48737e';
     }
 
-    return paintSeaPixel(x, y, sx, sy, frame);
+    return paintSeaPixel(x, y, sx, sy, isNight);
   });
 }
 
@@ -660,14 +678,19 @@ function buildBridgeTile(axis, frame, metrics, isSea = false) {
       return checker ? '#d6c9ae' : '#bfb297';
     }
 
-    // Cast stone-arch girder shadow on the canal water directly beneath the bridge parapets
+    // Cast stone-arch girder shadow on the canal/sea water directly beneath the bridge parapets
     const nearNS = useNS && ((u >= 0.055 && u < 0.105) || (u > 0.895 && u <= 0.945));
     const nearEW = useEW && ((v >= 0.055 && v < 0.105) || (v > 0.895 && v <= 0.945));
     if (nearNS || nearEW) {
+      if (isSea) {
+        return (frame & 1) === 1
+          ? (checker ? '#182f3c' : '#142733')
+          : (checker ? '#2f4e59' : '#29454f');
+      }
       return checker ? '#214559' : '#1b3a4b';
     }
 
-    return isSea ? paintSeaPixel(x, y, sx, sy, frame) : paintWaterPixel(x, y, sx, sy, frame);
+    return isSea ? paintSeaPixel(x, y, sx, sy, (frame & 1) === 1) : paintWaterPixel(x, y, sx, sy, frame);
   });
 }
 
