@@ -1,0 +1,21 @@
+# Dependencies & local environments
+node_modules/
+.venv/
+
+# Raw sprite archive ZIPs & compiled Android APKs
+/*.zip
+*.apk
+www/downloads/*.apk
+
+# Gradle & Android build outputs
+.gradle/
+android/.gradle/
+android/build/
+android/app/build/
+android/capacitor-cordova-android-plugins/build/
+android/local.properties
+
+# OS, logs & local secrets
+.DS_Store
+*.log
+.env*

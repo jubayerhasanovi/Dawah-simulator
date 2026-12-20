@@ -1,0 +1,228 @@
+/**
+ * Precision calendar clock & strict zero-doubt 4-frame sprite state machine
+ * for Islamic Community & Dawah Tycoon v2.0.0.
+ *
+ * Clock Timing:
+ *  - 0x (Paused): Clock frozen; pan/zoom/inspect remain active.
+ *  - 1x (Normal): Morning = 20.0s, Night = 20.0s (40.0s per full day).
+ *  - 2x (Double): Morning = 10.0s, Night = 10.0s (20.0s per full day).
+ *  - 3x (Triple): Morning = 6.67s, Night = 6.67s (13.33s per full day).
+ *
+ * Simplified 12-Month Islamic Calendar:
+ *  - 12 Months (Muharram .. Dhul Hijjah), 7 Days per month (Saturday .. Jumu'ah).
+ *  - Day 7 = Jumu'ah (Friday). Month 9 = Ramadan (all 7 days).
+ */
+
+import {
+  BUSY_MODES,
+  DAY_PHASES,
+  DAYS_PER_MONTH,
+  FRAME_INDEX,
+  FULL_DAY_DURATION_SEC,
+  JUMUAH_DAY,
+  MONTH_KEYS,
+  MONTHS_PER_YEAR,
+  MORNING_DURATION_SEC,
+  NIGHT_DURATION_SEC,
+  RAMADAN_MONTH,
+  SPEED_MULTIPLIERS,
+  SPEED_NORMAL,
+  SPEED_PAUSED,
+  WEEKDAY_KEYS,
+} from './config.js';
+import { getSpriteBusyMode, getSpriteFrameCount } from './assets.js';
+
+const EPSILON = 1e-9;
+
+export function createClockState(initial = {}) {
+  return {
+    year: initial.year ?? 1,
+    month: initial.month ?? 1,
+    day: initial.day ?? 1,
+    phase: initial.phase === DAY_PHASES.NIGHT ? DAY_PHASES.NIGHT : DAY_PHASES.MORNING,
+    phaseElapsedSec: initial.phaseElapsedSec ?? 0,
+    speed: SPEED_MULTIPLIERS.includes(initial.speed) ? initial.speed : SPEED_NORMAL,
+    totalHalfDays: initial.totalHalfDays ?? 0,
+    totalDaysElapsed: initial.totalDaysElapsed ?? 0,
+  };
+}
+
+export function isJumuah(clock) {
+  return clock?.day === JUMUAH_DAY;
+}
+
+export function isRamadan(clock) {
+  return clock?.month === RAMADAN_MONTH;
+}
+
+export function isNightPhase(clock) {
+  return clock?.phase === DAY_PHASES.NIGHT;
+}
+
+export function getMonthKey(clock) {
+  const idx = Math.max(0, Math.min(MONTHS_PER_YEAR - 1, (clock?.month || 1) - 1));
+  return MONTH_KEYS[idx];
+}
+
+export function getWeekdayKey(clock) {
+  const idx = Math.max(0, Math.min(DAYS_PER_MONTH - 1, (clock?.day || 1) - 1));
+  return WEEKDAY_KEYS[idx];
+}
+
+export function getPhaseDurationSec(phase) {
+  return phase === DAY_PHASES.NIGHT ? NIGHT_DURATION_SEC : MORNING_DURATION_SEC;
+}
+
+export function getPhaseProgress(clock) {
+  const dur = getPhaseDurationSec(clock?.phase);
+  if (dur <= 0) return 0;
+  return Math.max(0, Math.min(1, (clock?.phaseElapsedSec || 0) / dur));
+}
+
+export class GameClock {
+  constructor(initialState = {}) {
+    this.state = createClockState(initialState);
+  }
+
+  getState() {
+    return { ...this.state };
+  }
+
+  loadState(saved) {
+    this.state = createClockState(saved || {});
+    return this.getState();
+  }
+
+  getSpeed() {
+    return this.state.speed;
+  }
+
+  setSpeed(speed) {
+    if (!SPEED_MULTIPLIERS.includes(speed)) {
+      throw new Error(`Invalid clock speed multiplier: ${speed}`);
+    }
+    this.state.speed = speed;
+    return this.state.speed;
+  }
+
+  /**
+   * Advance clock by real elapsed seconds.
+   * Returns { halfDayTransitions, deltaDays }.
+   */
+  tick(dtRealSec, { unclamped = false } = {}) {
+    if (this.state.speed === SPEED_PAUSED || dtRealSec <= 0) {
+      return { halfDayTransitions: [], deltaDays: 0 };
+    }
+
+    const dt = unclamped ? dtRealSec : Math.min(0.25, dtRealSec);
+    const simSec = dt * this.state.speed;
+    const deltaDays = simSec / FULL_DAY_DURATION_SEC;
+
+    this.state.phaseElapsedSec += simSec;
+    this.state.totalDaysElapsed += deltaDays;
+
+    const halfDayTransitions = [];
+
+    while (true) {
+      const phaseDuration = getPhaseDurationSec(this.state.phase);
+      if (this.state.phaseElapsedSec + EPSILON < phaseDuration) {
+        break;
+      }
+
+      this.state.phaseElapsedSec = Math.max(0, this.state.phaseElapsedSec - phaseDuration);
+      this.state.totalHalfDays += 1;
+
+      if (this.state.phase === DAY_PHASES.MORNING) {
+        this.state.phase = DAY_PHASES.NIGHT;
+        halfDayTransitions.push({
+          type: 'morning_to_night',
+          year: this.state.year,
+          month: this.state.month,
+          day: this.state.day,
+          phase: this.state.phase,
+          totalHalfDays: this.state.totalHalfDays,
+        });
+      } else {
+        this.state.phase = DAY_PHASES.MORNING;
+        this.state.day += 1;
+        if (this.state.day > DAYS_PER_MONTH) {
+          this.state.day = 1;
+          this.state.month += 1;
+          if (this.state.month > MONTHS_PER_YEAR) {
+            this.state.month = 1;
+            this.state.year += 1;
+          }
+        }
+        halfDayTransitions.push({
+          type: 'night_to_morning',
+          year: this.state.year,
+          month: this.state.month,
+          day: this.state.day,
+          phase: this.state.phase,
+          totalHalfDays: this.state.totalHalfDays,
+        });
+      }
+    }
+
+    return { halfDayTransitions, deltaDays };
+  }
+}
+
+/**
+ * Strict Zero-Doubt Frame Selector supporting both:
+ *  - 4-frame strips: [0: construction, 1: day, 2: night, 3: busy]
+ *  - 2-frame strips: [0: day, 1: night] (nature & landmark pack — never returns 2 or 3)
+ */
+export function resolveStructureFrameIndex(structure, clock) {
+  if (!structure) return FRAME_INDEX.DAY;
+
+  const frames = getSpriteFrameCount(structure.spriteKey);
+  if (frames === 2) {
+    return isNightPhase(clock) ? 1 : 0;
+  }
+
+  if (structure.spriteKey === 'construction_stage') {
+    return FRAME_INDEX.CONSTRUCTION;
+  }
+
+  const daysLeft = structure.constructionDaysLeft ?? structure.constructionDaysRemaining ?? 0;
+  if (daysLeft > 0 || structure.isConstructing || structure.isConstructed === false) {
+    return FRAME_INDEX.CONSTRUCTION;
+  }
+
+  const night = isNightPhase(clock);
+  const dayOrNight = night ? FRAME_INDEX.NIGHT : FRAME_INDEX.DAY;
+
+  if (structure.spriteKey === 'vacant_lot' || structure.isPaused) {
+    return dayOrNight;
+  }
+
+  const busyMode = getSpriteBusyMode(structure.spriteKey);
+  if (busyMode === BUSY_MODES.RAMADAN) {
+    return isRamadan(clock) ? FRAME_INDEX.BUSY : dayOrNight;
+  }
+  if (busyMode === BUSY_MODES.JUMUAH_RAMADAN) {
+    return (isJumuah(clock) || isRamadan(clock)) ? FRAME_INDEX.BUSY : dayOrNight;
+  }
+
+  // 'never' (strictly Day/Night only)
+  return dayOrNight;
+}
+
+/**
+ * Synchronize scene ambient night flags and all structure frame indices with clock state.
+ */
+export function syncSceneFrames(scene, clock) {
+  if (!scene) return;
+  const night = isNightPhase(clock);
+  const busyCalendar = isJumuah(clock) || isRamadan(clock);
+
+  scene.isNight = night;
+  scene.isBusyNight = night && busyCalendar;
+  scene.defaultFrameIndex = night ? FRAME_INDEX.NIGHT : FRAME_INDEX.DAY;
+
+  if (!Array.isArray(scene.structures)) return;
+  for (const s of scene.structures) {
+    s.frameIndex = resolveStructureFrameIndex(s, clock);
+  }
+}

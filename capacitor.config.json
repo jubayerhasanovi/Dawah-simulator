@@ -1,0 +1,10 @@
+{
+  "appId": "com.islamicdawah.tycoon",
+  "appName": "Dawah Tycoon",
+  "webDir": "www",
+  "backgroundColor": "#162026",
+  "android": {
+    "backgroundColor": "#162026",
+    "allowMixedContent": false
+  }
+}

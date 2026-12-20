@@ -1,0 +1,2404 @@
+/**
+ * Complete Mobile-First & Desktop-Friendly User Interface Controller
+ * for Islamic Community & Dawah Tycoon.
+ *
+ * Non-negotiable design invariants:
+ *  - Strictly ZERO Tasweer (only geometric/architectural SVG icons: dome, crescent, coin, book, calendar, pillar, gear, star).
+ *  - Strictly ZERO Audio / Sound / Mute UI.
+ *  - 100% Bilingual ('en' / '$' and 'bn' / '৳') live switching across all screens and modals.
+ *  - Guided vs. Classic difficulty enforcement (Pulse log, toast & pre-placement warnings suppressed in Classic).
+ */
+
+import * as config from './config.js';
+import * as assets from './assets.js';
+import * as i18n from './i18n.js';
+import * as calendar from './calendar.js';
+import * as placement from './placement.js';
+import * as simulation from './simulation.js';
+import * as bankMod from './bank.js';
+import * as scenarios from './scenarios.js';
+import * as scenarioIO from './scenario_io.js';
+
+// Strictly tasweer-free geometric/architectural 16-bit SVG icons (16x16 viewBox)
+export const ICONS = Object.freeze({
+  dome: '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 2 L12 6 L12 14 L4 14 L4 6 Z" fill="currentColor"/><rect x="6" y="9" width="4" height="5" fill="#091119"/></svg>',
+  coin: '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="2"/><rect x="7" y="4" width="2" height="8" fill="currentColor"/></svg>',
+  crescent: '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M10.5 2C6.8 2 4 4.9 4 8.5C4 12.1 6.8 14.5 10.5 14.5C7.9 13.7 6.5 11.4 6.5 8.5C6.5 5.6 7.9 2.9 10.5 2Z" fill="#7cd8ff"/></svg>',
+  rubElHizb: '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><rect x="3.5" y="3.5" width="9" height="9" fill="none" stroke="#7cd8ff" stroke-width="1.4"/><rect x="3.5" y="3.5" width="9" height="9" transform="rotate(45 8 8)" fill="none" stroke="#7cd8ff" stroke-width="1.4"/><path d="M8 11 L8 5 M8 7 L10.5 5.5 M8 8 L5.5 6.5" stroke="#a8f0c6" stroke-width="1.4" fill="none"/></svg>',
+  spark: '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><polygon points="8,1 10,6 15,8 10,10 8,15 6,10 1,8 6,6" fill="currentColor"/></svg>',
+  star8: '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><rect x="3" y="3" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="3" y="3" width="10" height="10" transform="rotate(45 8 8)" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>',
+  book: '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M2 3 L8 4 L8 13 L2 12 Z M14 3 L8 4 L8 13 L14 12 Z" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>',
+  calendar: '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><rect x="2" y="3" width="12" height="11" fill="none" stroke="currentColor" stroke-width="1.6"/><line x1="2" y1="7" x2="14" y2="7" stroke="currentColor" stroke-width="1.6"/><line x1="5" y1="1" x2="5" y2="4" stroke="currentColor" stroke-width="1.6"/><line x1="11" y1="1" x2="11" y2="4" stroke="currentColor" stroke-width="1.6"/></svg>',
+  sun: '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="8" cy="8" r="3.5" fill="currentColor"/><line x1="8" y1="1" x2="8" y2="3" stroke="currentColor" stroke-width="1.6"/><line x1="8" y1="13" x2="8" y2="15" stroke="currentColor" stroke-width="1.6"/><line x1="1" y1="8" x2="3" y2="8" stroke="currentColor" stroke-width="1.6"/><line x1="13" y1="8" x2="15" y2="8" stroke="currentColor" stroke-width="1.6"/></svg>',
+  bank: '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><polygon points="8,1 15,5 1,5" fill="currentColor"/><rect x="3" y="6" width="2" height="6" fill="currentColor"/><rect x="7" y="6" width="2" height="6" fill="currentColor"/><rect x="11" y="6" width="2" height="6" fill="currentColor"/><rect x="1" y="13" width="14" height="2" fill="currentColor"/></svg>',
+  gear: '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="8" cy="8" r="3" fill="none" stroke="currentColor" stroke-width="2"/><rect x="7" y="1" width="2" height="3" fill="currentColor"/><rect x="7" y="12" width="2" height="3" fill="currentColor"/><rect x="1" y="7" width="3" height="2" fill="currentColor"/><rect x="12" y="7" width="3" height="2" fill="currentColor"/></svg>',
+  shield: '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 1 L14 3 L14 8 C14 11.5 11 14 8 15 C5 14 2 11.5 2 8 L2 3 Z" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>',
+  flag: '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><line x1="3" y1="2" x2="3" y2="15" stroke="currentColor" stroke-width="1.8"/><polygon points="4,2 14,5 4,9" fill="currentColor"/></svg>',
+  pulse: '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><polyline points="1,9 4,9 6,3 9,13 11,7 15,7" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>',
+});
+
+/**
+ * Format remaining seconds in current Morning or Night phase as m:ss (e.g. 0:59 or ০:৫৯).
+ */
+export function formatPhaseCountdown(clockState, lang = i18n.getLanguage()) {
+  const dur = calendar.getPhaseDurationSec(clockState?.phase);
+  const rem = Math.max(0, Math.ceil(dur - (clockState?.phaseElapsedSec || 0)));
+  const mins = Math.floor(rem / 60);
+  const secs = String(rem % 60).padStart(2, '0');
+  const raw = `${mins}:${secs}`;
+  return lang === config.LANGUAGES.BN ? i18n.toBanglaDigits(raw) : raw;
+}
+
+/**
+ * Render live Daytime frame ('day': Frame 1 for 4-frame strips, Frame 0 for 2-frame strips)
+ * from the 71-sprite dual-res catalog onto a crisp pixel thumbnail canvas.
+ */
+export function drawBuildingThumbnail(canvas, spriteKey) {
+  if (!canvas || !assets.isAssetsLoaded()) return;
+  let rect;
+  try {
+    rect = assets.getSpriteFrameRect(
+      spriteKey,
+      'day',
+      assets.getActiveResolutionMode()
+    );
+  } catch {
+    return;
+  }
+
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  ctx.imageSmoothingEnabled = false;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  const pad = 2;
+  const maxW = canvas.width - pad * 2;
+  const maxH = canvas.height - pad * 2;
+  const scale = Math.min(maxW / rect.width, maxH / rect.height);
+  const drawW = Math.max(1, Math.round(rect.width * scale));
+  const drawH = Math.max(1, Math.round(rect.height * scale));
+  const dx = Math.round((canvas.width - drawW) / 2);
+  const dy = Math.round(canvas.height - pad - drawH);
+
+  ctx.drawImage(
+    rect.image,
+    rect.sx,
+    rect.sy,
+    rect.sw,
+    rect.sh,
+    dx,
+    dy,
+    drawW,
+    drawH
+  );
+}
+
+function el(id) {
+  return document.getElementById(id);
+}
+
+/**
+ * Detect whether the app is running inside Capacitor native Android/iOS WebView
+ * so web-only APK download links stay hidden inside the installed native app.
+ */
+export function isCapacitorNativeApp() {
+  if (typeof window === 'undefined') return false;
+  const cap = window.Capacitor;
+  if (cap && typeof cap.isNativePlatform === 'function' && cap.isNativePlatform()) {
+    return true;
+  }
+  if (cap && typeof cap.getPlatform === 'function') {
+    const platform = cap.getPlatform();
+    if (platform === 'android' || platform === 'ios') return true;
+  }
+  const ua = window.navigator?.userAgent || '';
+  if (/;\s*wv\)/i.test(ua) && /Android/i.test(ua)) {
+    return true;
+  }
+  return false;
+}
+
+export class GameUI {
+  constructor(callbacks = {}) {
+    this.cb = callbacks;
+    this.activeCategory = 'masjids';
+    this.buildMenuOpen = false;
+    this.dockOpen = false;
+    this.pulseDrawerOpen = false;
+    this.pulseToastTimer = null;
+
+    this.pendingEventConfig = null;
+    this.bankModalEmergency = false;
+    this.pickerDifficulty = config.DEFAULT_DIFFICULTY;
+    this.hapticsEnabled = true;
+    this._bannerTimer = null;
+
+    // 2-step destructive confirmation guards
+    this.demolishConfirmId = null;
+    this.restartArmed = false;
+    this.resetAllArmed = false;
+    this.hubDeleteArmedId = null;
+
+    // Custom Scenario Import / Export staging state
+    this.pendingImportedScenario = null;
+    this.exportingScenario = null;
+    this.exportShareCode = '';
+
+    this._lastContext = null;
+    // Dirty-check cache so HUD DOM writes occur only when rendered values change
+    this._hudCache = new Map();
+    this._wireStaticHandlers();
+    this._syncNativeApkLinks();
+  }
+
+  _syncNativeApkLinks() {
+    const isNative = isCapacitorNativeApp();
+    el('link-download-apk')?.classList.toggle('hidden', isNative);
+    el('guide-apk-wrap')?.classList.toggle('hidden', isNative);
+    el('guide-download-apk')?.classList.toggle('hidden', isNative);
+  }
+
+  _wireStaticHandlers() {
+    // Quick Language Pill on Main Menu & Top HUD
+    el('btn-menu-lang')?.addEventListener('click', () => this.cb.onLanguageChange?.());
+    el('btn-lang-toggle')?.addEventListener('click', () => this.cb.onLanguageChange?.());
+
+    // Main Menu navigation
+    el('btn-mm-continue')?.addEventListener('click', () => this.cb.onContinueGame?.());
+    el('btn-mm-campaign')?.addEventListener('click', () => {
+      this.openScenariosModal(this._lastContext);
+    });
+    el('btn-mm-endless')?.addEventListener('click', () => {
+      if (this._lastContext && scenarios.isEndlessUnlocked(this._lastContext.progression)) {
+        this.cb.onStartScenario?.('endless', this.pickerDifficulty);
+      }
+    });
+    el('btn-mm-guide')?.addEventListener('click', () => {
+      if (this.cb.onStartTutorial) {
+        this.cb.onStartTutorial();
+      } else {
+        el('guide-modal')?.classList.remove('hidden');
+      }
+    });
+    el('btn-mm-settings')?.addEventListener('click', () => {
+      this.openSettingsModal(this._lastContext, { fromMainMenu: true });
+    });
+    el('btn-mm-credits')?.addEventListener('click', () => {
+      el('credits-modal')?.classList.remove('hidden');
+    });
+    el('btn-menu-credits')?.addEventListener('click', () => {
+      el('settings-modal')?.classList.add('hidden');
+      el('credits-modal')?.classList.remove('hidden');
+    });
+    el('btn-credits-close')?.addEventListener('click', () => {
+      el('credits-modal')?.classList.add('hidden');
+    });
+
+    // Custom Scenarios Hub & Builder
+    el('btn-mm-custom-hub')?.addEventListener('click', () => {
+      this.openCustomHubModal(this._lastContext);
+    });
+    el('btn-hub-close')?.addEventListener('click', () => {
+      el('custom-hub-modal')?.classList.add('hidden');
+    });
+    el('btn-hub-create')?.addEventListener('click', () => {
+      el('custom-hub-modal')?.classList.add('hidden');
+      this.cb.onOpenEditor?.(null);
+    });
+    el('btn-hub-import')?.addEventListener('click', () => {
+      el('custom-hub-modal')?.classList.add('hidden');
+      this.openImportModal();
+    });
+
+    // Import Scenario Modal (.dawah.json File & DAWAH1: Share Code)
+    el('btn-import-close')?.addEventListener('click', () => {
+      el('import-scenario-modal')?.classList.add('hidden');
+    });
+    el('btn-import-choose-file')?.addEventListener('click', () => {
+      el('input-import-file')?.click();
+    });
+    el('input-import-file')?.addEventListener('change', async (e) => {
+      const file = e.target?.files?.[0];
+      if (!file) return;
+      const nameLbl = el('import-chosen-filename');
+      if (nameLbl) nameLbl.textContent = file.name || '';
+      try {
+        const text = await file.text();
+        await this._validateImportPayload('json', text);
+      } catch (err) {
+        this._showImportError(String(err?.message || err));
+      }
+    });
+    el('btn-import-validate')?.addEventListener('click', async () => {
+      const codeEl = el('input-import-code');
+      const raw = (codeEl?.value || '').trim();
+      if (!raw) {
+        this._showImportError(i18n.t('io.importEmptyErr') || 'Paste a Share Code or select a .dawah.json file.');
+        return;
+      }
+      if (raw.startsWith('{')) {
+        this._validateImportPayload('json', raw);
+      } else {
+        await this._validateImportPayload('code', raw);
+      }
+    });
+    el('btn-import-confirm')?.addEventListener('click', () => {
+      if (!this.pendingImportedScenario) return;
+      const imported = this.pendingImportedScenario;
+      this.pendingImportedScenario = null;
+      el('import-scenario-modal')?.classList.add('hidden');
+      this.cb.onImportScenario?.(imported);
+    });
+
+    // Export / Share Scenario Modal
+    el('btn-export-close')?.addEventListener('click', () => {
+      el('export-scenario-modal')?.classList.add('hidden');
+    });
+    el('btn-export-download')?.addEventListener('click', async () => {
+      if (!this.exportingScenario) return;
+      const res = await scenarioIO.downloadScenarioFile(this.exportingScenario);
+      const toast = el('export-toast');
+      if (!toast) return;
+      toast.innerHTML = '';
+      if (res?.ok === false) {
+        toast.textContent = res.error || 'Export failed.';
+        toast.classList.remove('hidden');
+        return;
+      }
+      if (res?.native && res?.uri) {
+        const msgSpan = document.createElement('span');
+        msgSpan.textContent = i18n.t('io.nativeSavedToast', {
+          filename: res.filename,
+          dir: res.directoryLabel || 'Documents',
+        });
+        const quickShareBtn = document.createElement('button');
+        quickShareBtn.type = 'button';
+        quickShareBtn.className = 'pixel-btn pixel-btn-gold';
+        quickShareBtn.style.marginLeft = '8px';
+        quickShareBtn.textContent = i18n.t('io.nativeShareBtn');
+        quickShareBtn.addEventListener('click', () => {
+          scenarioIO.shareNativeUri(res.uri, this.exportingScenario);
+        });
+        toast.append(msgSpan, quickShareBtn);
+      } else {
+        toast.textContent = i18n.t('io.fileSavedToast');
+      }
+      toast.classList.remove('hidden');
+    });
+    el('btn-export-share')?.addEventListener('click', async () => {
+      if (!this.exportingScenario) return;
+      const res = await scenarioIO.shareScenarioFile(this.exportingScenario);
+      const toast = el('export-toast');
+      if (toast) {
+        if (res?.shared) {
+          toast.textContent = i18n.t('io.fileSavedToast');
+          toast.classList.remove('hidden');
+        } else if (res?.fallback) {
+          toast.textContent = i18n.t('io.fileSavedToast');
+          toast.classList.remove('hidden');
+        } else if (res?.error) {
+          toast.textContent = res.error;
+          toast.classList.remove('hidden');
+        }
+      }
+    });
+    el('btn-export-copy')?.addEventListener('click', async () => {
+      const out = el('output-share-code');
+      const code = this.exportShareCode || out?.value || '';
+      if (!code) return;
+      let copied = false;
+      try {
+        if (navigator?.clipboard?.writeText) {
+          await navigator.clipboard.writeText(code);
+          copied = true;
+        }
+      } catch {
+        copied = false;
+      }
+      if (!copied && out) {
+        out.focus();
+        out.select();
+        try {
+          copied = document.execCommand?.('copy') || false;
+        } catch {
+          copied = false;
+        }
+      }
+      const toast = el('export-toast');
+      if (toast) {
+        toast.textContent = i18n.t('io.copiedToast');
+        toast.classList.remove('hidden');
+      }
+    });
+
+    // First-launch Tutorial welcome prompt
+    el('btn-welcome-start-tut')?.addEventListener('click', () => {
+      el('tutorial-welcome-modal')?.classList.add('hidden');
+      this.cb.onDismissWelcome?.('tutorial');
+    });
+    el('btn-welcome-skip-s1')?.addEventListener('click', () => {
+      el('tutorial-welcome-modal')?.classList.add('hidden');
+      this.cb.onDismissWelcome?.('s1');
+    });
+    el('btn-welcome-menu')?.addEventListener('click', () => {
+      el('tutorial-welcome-modal')?.classList.add('hidden');
+      this.cb.onDismissWelcome?.('menu');
+    });
+
+    // Top HUD controls
+    for (const btn of document.querySelectorAll('.speed-btn')) {
+      btn.addEventListener('click', () => {
+        this.cb.onSpeedChange?.(Number(btn.getAttribute('data-speed')));
+      });
+    }
+    el('btn-open-goals')?.addEventListener('click', () => this.openGoalsModal(this._lastContext));
+    el('btn-open-bank')?.addEventListener('click', () => this.openBankModal(this._lastContext, { emergency: false }));
+    el('btn-open-menu')?.addEventListener('click', () => this.openSettingsModal(this._lastContext, { fromMainMenu: false }));
+
+    // Guided Pulse toggle & close
+    el('btn-toggle-pulse')?.addEventListener('click', () => {
+      this.pulseDrawerOpen = !this.pulseDrawerOpen;
+      this.renderPulseDrawer(this._lastContext);
+    });
+    el('btn-close-pulse')?.addEventListener('click', () => {
+      this.pulseDrawerOpen = false;
+      this.renderPulseDrawer(this._lastContext);
+    });
+
+    // Bottom-Right Single Build FAB -> Expanding 5-Category Pills -> Building Card Tray
+    el('btn-build-fab')?.addEventListener('click', () => {
+      if (this.buildMenuOpen) {
+        this.closeBuildMenu();
+      } else {
+        this.buildMenuOpen = true;
+        this.dockOpen = false;
+        this._syncBuildMenuDom();
+        this.cb.onBuildMenuChange?.({
+          menuOpen: this.buildMenuOpen,
+          trayOpen: this.dockOpen,
+          activeCategory: this.activeCategory,
+        });
+      }
+    });
+    for (const tab of document.querySelectorAll('.dock-tab')) {
+      tab.addEventListener('click', () => {
+        const cat = tab.getAttribute('data-cat');
+        if (this.activeCategory === cat && this.dockOpen) {
+          this.setDockOpen(false);
+        } else {
+          this.buildMenuOpen = true;
+          this.activeCategory = cat;
+          this.setDockOpen(true);
+          if (this._lastContext) this.renderBuildDock(this._lastContext);
+          this.cb.onCategoryChange?.(cat);
+        }
+        this.cb.onBuildMenuChange?.({
+          menuOpen: this.buildMenuOpen,
+          trayOpen: this.dockOpen,
+          activeCategory: this.activeCategory,
+        });
+      });
+    }
+
+    // Placement Ghost Bar actions
+    el('btn-confirm-rotate')?.addEventListener('click', () => this.cb.onRotatePending?.());
+    el('btn-confirm-cancel')?.addEventListener('click', () => this.cb.onCancelPending?.());
+    el('btn-confirm-place')?.addEventListener('click', () => this.cb.onConfirmPending?.());
+
+    // Event Setup Modal
+    el('btn-event-cancel')?.addEventListener('click', () => {
+      this.closeEventConfigModal();
+      this.cb.onCancelEventModal?.();
+    });
+    el('btn-event-confirm')?.addEventListener('click', () => {
+      if (!this.pendingEventConfig) return;
+      const cfg = { ...this.pendingEventConfig };
+      this.closeEventConfigModal();
+      this.cb.onConfirmEventModal?.(cfg);
+    });
+
+    // Building Inspection & Upgrade Sheet
+    el('btn-inspect-close')?.addEventListener('click', () => {
+      this.closeInspectSheet();
+      this.cb.onCloseInspect?.();
+    });
+    el('btn-inspect-rotate')?.addEventListener('click', () => this.cb.onRotateBuilding?.());
+    el('btn-inspect-pause')?.addEventListener('click', () => this.cb.onTogglePauseBuilding?.());
+    el('btn-inspect-demolish')?.addEventListener('click', () => {
+      const b = this._lastContext?.scene?.selectedStructure;
+      if (!b || !b.isPlayer) return;
+      if (this.demolishConfirmId !== b.id) {
+        this.demolishConfirmId = b.id;
+        this.renderInspectSheet(b, this._lastContext);
+        return;
+      }
+      this.demolishConfirmId = null;
+      this.cb.onDemolishBuilding?.(b);
+    });
+
+    // Modal close buttons
+    el('btn-scenarios-close')?.addEventListener('click', () => el('scenarios-modal')?.classList.add('hidden'));
+    el('btn-goals-close')?.addEventListener('click', () => el('goals-modal')?.classList.add('hidden'));
+    el('btn-guide-close')?.addEventListener('click', () => el('guide-modal')?.classList.add('hidden'));
+    el('btn-settings-close')?.addEventListener('click', () => el('settings-modal')?.classList.add('hidden'));
+
+    // Settings Modal Controls
+    for (const b of document.querySelectorAll('.settings-lang-btn')) {
+      b.addEventListener('click', () => this.cb.onLanguageChange?.(b.getAttribute('data-set-lang')));
+    }
+    for (const b of document.querySelectorAll('.settings-diff-btn')) {
+      b.addEventListener('click', () => this.cb.onDifficultyChange?.(b.getAttribute('data-set-diff')));
+    }
+    for (const b of document.querySelectorAll('.settings-ctrl-btn')) {
+      b.addEventListener('click', () => this.cb.onControlModeChange?.(b.getAttribute('data-set-ctrl')));
+    }
+    for (const b of document.querySelectorAll('.settings-res-btn')) {
+      b.addEventListener('click', () => this.cb.onResolutionModeChange?.(b.getAttribute('data-set-res')));
+    }
+    el('btn-settings-grid')?.addEventListener('click', () => this.cb.onToggleGrid?.());
+    el('btn-settings-districts')?.addEventListener('click', () => this.cb.onToggleDistricts?.());
+    el('btn-menu-reset-camera')?.addEventListener('click', () => {
+      el('settings-modal')?.classList.add('hidden');
+      this.cb.onResetCamera?.();
+    });
+    el('btn-menu-return-editor')?.addEventListener('click', () => {
+      el('settings-modal')?.classList.add('hidden');
+      this.cb.onReturnToEditor?.();
+    });
+    el('btn-menu-quick-rules')?.addEventListener('click', () => {
+      el('settings-modal')?.classList.add('hidden');
+      el('guide-modal')?.classList.remove('hidden');
+    });
+    el('btn-toggle-lease-overlay')?.addEventListener('click', () => this.cb.onToggleDistricts?.());
+    el('btn-settings-haptics')?.addEventListener('click', () => this.cb.onToggleHaptics?.());
+    el('btn-settings-sfx')?.addEventListener('click', () => this.cb.onToggleSfx?.());
+    el('btn-settings-rain')?.addEventListener('click', () => this.cb.onToggleRainAmbient?.());
+    el('btn-settings-weather')?.addEventListener('click', () => this.cb.onToggleWeatherVisuals?.());
+    el('input-settings-sfx-vol')?.addEventListener('input', (e) => {
+      const val = Number(e.target?.value);
+      const lbl = el('label-settings-sfx-vol');
+      if (lbl && Number.isFinite(val)) {
+        lbl.textContent = i18n.formatPercent(val);
+      }
+      this.cb.onSfxVolumeChange?.(val);
+    });
+    el('btn-tile-info-close')?.addEventListener('click', () => this.setBannerMessage(''));
+
+    // Optional subtle tactile tap haptics on interactive buttons & cards (safe no-op if unsupported)
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+      document.addEventListener('pointerdown', (e) => {
+        if (!this.hapticsEnabled) return;
+        const hit = e.target?.closest?.('button, .building-card');
+        if (hit && !hit.disabled && typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+          try {
+            navigator.vibrate(8);
+          } catch {
+            // Ignore vibration permission blocks
+          }
+        }
+      });
+    }
+    el('btn-menu-save-now')?.addEventListener('click', () => {
+      this.cb.onSaveNow?.();
+      const toast = el('menu-save-toast');
+      if (toast) {
+        toast.textContent = i18n.t('pause.savedToast');
+        toast.classList.remove('hidden');
+      }
+    });
+    el('btn-menu-open-scenarios')?.addEventListener('click', () => {
+      el('settings-modal')?.classList.add('hidden');
+      this.openScenariosModal(this._lastContext);
+    });
+    el('btn-menu-restart')?.addEventListener('click', () => {
+      if (!this.restartArmed) {
+        this.restartArmed = true;
+        this._syncSettingsModalControls(this._lastContext);
+        return;
+      }
+      this.restartArmed = false;
+      el('settings-modal')?.classList.add('hidden');
+      this.cb.onRestartScenario?.();
+    });
+    el('btn-dev-unlock-toggle')?.addEventListener('click', () => this.cb.onToggleDevUnlock?.());
+    el('btn-reset-all-saves')?.addEventListener('click', () => {
+      if (!this.resetAllArmed) {
+        this.resetAllArmed = true;
+        this._syncSettingsModalControls(this._lastContext);
+        return;
+      }
+      this.resetAllArmed = false;
+      el('settings-modal')?.classList.add('hidden');
+      this.cb.onResetAllSaves?.();
+    });
+    el('btn-menu-quit')?.addEventListener('click', () => {
+      el('settings-modal')?.classList.add('hidden');
+      this.cb.onQuitToMainMenu?.();
+    });
+  }
+
+  // -------------------------------------------------------------------------
+  // 1. Main Menu & Scenario Picker
+  // -------------------------------------------------------------------------
+
+  showMainMenu(ctx) {
+    this._lastContext = ctx;
+    this.closeAllModals();
+    el('main-menu-screen')?.classList.remove('hidden');
+    el('game-shell')?.classList.add('hidden');
+    this.renderMainMenu(ctx);
+  }
+
+  hideMainMenu() {
+    el('main-menu-screen')?.classList.add('hidden');
+    el('game-shell')?.classList.remove('hidden');
+  }
+
+  renderMainMenu(ctx) {
+    if (!ctx) return;
+    this._lastContext = ctx;
+    const { savedSummary, progression } = ctx;
+
+    const contBtn = el('btn-mm-continue');
+    const contSub = el('mm-continue-sub');
+    if (contBtn && contSub) {
+      if (savedSummary && savedSummary.scenarioDef) {
+        contBtn.classList.remove('hidden');
+        const monthStr = i18n.t(`month.${calendar.getMonthKey(savedSummary.clock)}`);
+        contSub.textContent = i18n.t('menu.continueSub', {
+          scenario: scenarios.getScenarioTitle(savedSummary.scenarioDef, i18n.getLanguage(), i18n.t),
+          month: monthStr,
+          day: savedSummary.clock?.day || 1,
+        });
+      } else {
+        contBtn.classList.add('hidden');
+      }
+    }
+
+    const doneCount = (progression?.completedScenarios || []).length;
+    const endlessUnlocked = scenarios.isEndlessUnlocked(progression);
+    const endlessBtn = el('btn-mm-endless');
+    const endlessBadge = el('mm-endless-status');
+    if (endlessBtn && endlessBadge) {
+      endlessBtn.disabled = !endlessUnlocked;
+      endlessBtn.classList.toggle('is-locked', !endlessUnlocked);
+      endlessBadge.textContent = endlessUnlocked
+        ? i18n.t('menu.endlessReady')
+        : i18n.t('menu.endlessProgress', { done: doneCount });
+    }
+  }
+
+  openScenariosModal(ctx) {
+    if (ctx) this._lastContext = ctx;
+    const modal = el('scenarios-modal');
+    if (!modal || !this._lastContext) return;
+    this.pickerDifficulty = this._lastContext.difficulty || config.DEFAULT_DIFFICULTY;
+    this.renderScenariosModal();
+    modal.classList.remove('hidden');
+  }
+
+  renderScenariosModal() {
+    const listEl = el('scenarios-list');
+    const diffWrap = el('scenarios-difficulty-picker');
+    if (!listEl || !this._lastContext) return;
+
+    const { progression, currentScenario } = this._lastContext;
+
+    if (diffWrap) {
+      diffWrap.innerHTML = '';
+      for (const mode of [config.DIFFICULTY_MODES.GUIDED, config.DIFFICULTY_MODES.CLASSIC]) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `pixel-btn ${this.pickerDifficulty === mode ? 'is-active' : ''}`;
+        btn.textContent = i18n.t(`settings.difficulty.${mode}`);
+        btn.title = i18n.t(`settings.difficulty.${mode}Desc`);
+        btn.addEventListener('click', () => {
+          this.pickerDifficulty = mode;
+          this.cb.onDifficultyChange?.(mode);
+          this.renderScenariosModal();
+        });
+        diffWrap.appendChild(btn);
+      }
+      const desc = el('scenarios-difficulty-desc');
+      if (desc) {
+        desc.textContent = i18n.t(`settings.difficulty.${this.pickerDifficulty}Desc`);
+      }
+    }
+
+    listEl.innerHTML = '';
+    for (const sc of scenarios.getAllScenarios()) {
+      const unlocked = scenarios.isScenarioUnlocked(sc.id, progression);
+      const completed = sc.isTutorial
+        ? Boolean(progression?.tutorialCompleted)
+        : (progression?.completedScenarios || []).includes(sc.id);
+      const isActive = currentScenario && currentScenario.id === sc.id;
+
+      const card = document.createElement('div');
+      card.className = `scenario-card ${isActive ? 'is-active' : ''} ${!unlocked ? 'is-locked' : ''}`;
+
+      const top = document.createElement('div');
+      top.className = 'scenario-card-top';
+
+      const title = document.createElement('span');
+      title.className = 'scenario-card-title';
+      title.textContent = `${i18n.t(sc.titleKey)} (${sc.size}×${sc.size})`;
+      top.appendChild(title);
+
+      const badgeWrap = document.createElement('div');
+      badgeWrap.className = 'option-row';
+      if (isActive && !el('game-shell')?.classList.contains('hidden')) {
+        const b = document.createElement('span');
+        b.className = 'pill pill-gold';
+        b.textContent = i18n.t('scenario.activeBadge');
+        badgeWrap.appendChild(b);
+      }
+      if (completed) {
+        const b = document.createElement('span');
+        b.className = 'pill pill-ok';
+        b.textContent = i18n.t('scenario.completedBadge');
+        badgeWrap.appendChild(b);
+      }
+      if (!unlocked) {
+        const b = document.createElement('span');
+        b.className = 'pill pill-err';
+        b.textContent = i18n.t('menu.endlessProgress', {
+          done: (progression?.completedScenarios || []).length,
+        });
+        badgeWrap.appendChild(b);
+      }
+      top.appendChild(badgeWrap);
+
+      const brief = document.createElement('p');
+      brief.className = 'modal-note';
+      brief.textContent = i18n.t(sc.briefKey);
+
+      // District overview tags
+      const distSet = new Set([sc.map.defaultDistrict]);
+      for (const z of sc.map.districtZones || []) distSet.add(z.district);
+      const distLine = document.createElement('div');
+      distLine.className = 'confirm-meta';
+      distLine.textContent = `${i18n.t('menu.districtsLabel')}: ${Array.from(distSet)
+        .map((d) => i18n.t(`district.${d}.name`))
+        .join(' • ')}`;
+
+      const st = sc.startingStats;
+      const meta = document.createElement('div');
+      meta.className = 'confirm-meta';
+      meta.textContent = `${i18n.t('hud.funds')}: ${i18n.formatMoney(st.funds)} • ${i18n.t('hud.trust')}: ${i18n.formatPercent(st.trust)} • ${i18n.t('hud.ikhlas')}: ${i18n.formatPercent(st.ikhlas)} • ${i18n.t('hud.oldMuslims')}: ${i18n.formatNumber(st.oldMuslims)}`;
+
+      const btnRow = document.createElement('div');
+      btnRow.className = 'modal-actions';
+      const startBtn = document.createElement('button');
+      startBtn.type = 'button';
+      startBtn.className = `pixel-btn ${unlocked ? 'pixel-btn-gold' : ''}`;
+      startBtn.disabled = !unlocked;
+      startBtn.textContent = unlocked ? i18n.t('scenario.start') : i18n.t('menu.endlessLocked');
+      startBtn.addEventListener('click', () => {
+        if (!unlocked) return;
+        el('scenarios-modal')?.classList.add('hidden');
+        this.cb.onStartScenario?.(sc.id, this.pickerDifficulty);
+      });
+      btnRow.appendChild(startBtn);
+
+      card.append(top, brief, distLine, meta, btnRow);
+      listEl.appendChild(card);
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // 2. Compact Top HUD Bar & Goals Modal
+  // -------------------------------------------------------------------------
+
+  _setHudText(id, val) {
+    const str = String(val ?? '');
+    const ck = `txt:${id}`;
+    if (this._hudCache.get(ck) === str) return;
+    const node = el(id);
+    if (!node) return;
+    node.textContent = str;
+    this._hudCache.set(ck, str);
+  }
+
+  _setHudTitle(id, val) {
+    const str = String(val ?? '');
+    const ck = `title:${id}`;
+    if (this._hudCache.get(ck) === str) return;
+    const node = el(id);
+    if (!node) return;
+    node.title = str;
+    this._hudCache.set(ck, str);
+  }
+
+  _setHudClass(id, clsName) {
+    const str = String(clsName ?? '');
+    const ck = `cls:${id}`;
+    if (this._hudCache.get(ck) === str) return;
+    const node = el(id);
+    if (!node) return;
+    node.className = str;
+    this._hudCache.set(ck, str);
+  }
+
+  _toggleHudClass(id, cls, force) {
+    const b = Boolean(force);
+    const ck = `tog:${id}:${cls}`;
+    if (this._hudCache.get(ck) === b) return;
+    const node = el(id);
+    if (!node) return;
+    node.classList.toggle(cls, b);
+    this._hudCache.set(ck, b);
+  }
+
+  _setHudHtml(id, html) {
+    const str = String(html ?? '');
+    const ck = `html:${id}`;
+    if (this._hudCache.get(ck) === str) return;
+    const node = el(id);
+    if (!node) return;
+    node.innerHTML = str;
+    this._hudCache.set(ck, str);
+  }
+
+  _setHudWidth(id, widthStr) {
+    const str = String(widthStr ?? '');
+    const ck = `w:${id}`;
+    if (this._hudCache.get(ck) === str) return;
+    const node = el(id);
+    if (!node) return;
+    node.style.width = str;
+    this._hudCache.set(ck, str);
+  }
+
+  updateClockTick(clockState) {
+    if (!clockState) return;
+    this._setHudText('hud-phase-countdown', formatPhaseCountdown(clockState));
+    this._setHudWidth('phase-bar-fill', `${Math.round(calendar.getPhaseProgress(clockState) * 100)}%`);
+  }
+
+  updateHud(ctx) {
+    if (!ctx) return;
+    this._lastContext = ctx;
+    const { simState, clockState, bankState, currentScenario, scene, endlessContinued } = ctx;
+    if (!simState || !clockState) return;
+
+    const rates = simState.rates || {};
+
+    // Goals pill summary
+    if (currentScenario && el('btn-open-goals')) {
+      if (currentScenario.isEndless || endlessContinued) {
+        this._setHudText('btn-open-goals', i18n.t('hud.goalsEndless'));
+      } else {
+        const evalRes = scenarios.evaluateScenarioOutcome(
+          currentScenario,
+          scene,
+          simState,
+          bankState,
+          { endlessContinued, daysElapsed: clockState.totalDaysElapsed || 0 }
+        );
+        const targetList = evalRes.milestones || evalRes.goals;
+        const met = targetList.filter((g) => g.met).length;
+        this._setHudText(
+          'btn-open-goals',
+          i18n.t('hud.goalsShort', { done: met, total: targetList.length })
+        );
+      }
+    }
+
+    // Optional Custom Scenario Time Limit countdown badge
+    const timeLimitDays = currentScenario?.victoryTargets?.maintainedStandards?.timeLimitDays;
+    if (el('hud-timelimit-badge')) {
+      if (!currentScenario?.isEndless && !endlessContinued && typeof timeLimitDays === 'number' && timeLimitDays > 0) {
+        const curDay = Math.floor(clockState.totalDaysElapsed || 0) + 1;
+        const rem = Math.max(0, timeLimitDays - Math.floor(clockState.totalDaysElapsed || 0));
+        this._setHudText(
+          'hud-timelimit-badge',
+          i18n.t('editor.goalTimeLimit', {
+            cur: i18n.formatNumber(curDay),
+            target: i18n.formatNumber(timeLimitDays),
+          })
+        );
+        this._setHudClass('hud-timelimit-badge', `pill ${rem <= 3 ? 'pill-err' : 'pill-gold'}`);
+      } else {
+        this._setHudClass('hud-timelimit-badge', 'pill hidden');
+      }
+    }
+
+    // Calendar & Phase Cluster (compact in bottom-left capsule; weekday in tooltip)
+    if (el('calendar-line')) {
+      const monthStr = i18n.t(`month.${calendar.getMonthKey(clockState)}`);
+      const dayStr = i18n.t('time.dayOfMonth', { day: clockState.day });
+      const wkStr = i18n.t(`weekday.${calendar.getWeekdayKey(clockState)}`);
+      this._setHudText('calendar-line', `${monthStr} ${dayStr}`);
+      this._setHudTitle('calendar-line', `${monthStr} ${dayStr} • ${wkStr}`);
+    }
+
+    if (el('hud-phase-icon')) {
+      const isNight = calendar.isNightPhase(clockState);
+      this._setHudHtml('hud-phase-icon', isNight ? ICONS.crescent : ICONS.sun);
+      this._setHudTitle('hud-phase-icon', i18n.t(`time.${clockState.phase}`));
+    }
+    this.updateClockTick(clockState);
+
+    // Speed buttons (dirty-checked against cached speed)
+    if (this._hudCache.get('speed:active') !== clockState.speed) {
+      this._hudCache.set('speed:active', clockState.speed);
+      for (const btn of document.querySelectorAll('.speed-btn')) {
+        btn.classList.toggle('is-active', Number(btn.getAttribute('data-speed')) === clockState.speed);
+      }
+    }
+
+    // 6 Core Metrics + compact daily rates (dirty-checked)
+    this._setHudText('hud-pop', i18n.formatNumber(simState.popularity));
+    const dp = Math.round(rates.dailyPopularity || 0);
+    this._setHudText('hud-pop-rate', i18n.t('hud.ratePerDay', { val: i18n.formatCompactNumber(dp, { showSign: true }) }));
+    this._toggleHudClass('hud-pop-rate', 'is-neg', dp < 0);
+
+    this._setHudText('hud-funds', i18n.formatMoney(simState.funds));
+    const net = Math.round(rates.dailyNetFunds || 0);
+    this._setHudText('hud-funds-net', i18n.t('hud.netPerDay', { net: i18n.formatCompactMoney(net, { showSign: true }) }));
+    this._toggleHudClass('hud-funds-net', 'is-neg', net < 0);
+
+    this._setHudText('hud-old', i18n.formatNumber(simState.oldMuslims));
+    const dOld = Math.round((rates.dailyOldMuslims || 0) * 10) / 10;
+    this._setHudText('hud-old-rate', i18n.t('hud.ratePerDay', { val: i18n.formatCompactNumber(dOld, { decimals: 1, showSign: true }) }));
+    this._toggleHudClass('hud-old-rate', 'is-neg', dOld < 0);
+
+    this._setHudText('hud-new', i18n.formatNumber(simState.newMuslims));
+    const dNew = Math.round((rates.dailyNewMuslims || 0) * 10) / 10;
+    this._setHudText('hud-new-rate', i18n.t('hud.ratePerDay', { val: i18n.formatCompactNumber(dNew, { decimals: 1, showSign: true }) }));
+    this._toggleHudClass('hud-new-rate', 'is-neg', dNew < 0);
+
+    this._setHudText('hud-trust', i18n.formatPercent(simState.cityTrust));
+    const dt = Math.round((rates.dailyTrustDelta || 0) * 10) / 10;
+    this._setHudText('hud-trust-rate', i18n.t('hud.percentPerDay', { val: i18n.formatNumber(dt, { decimals: 1, showSign: true }) }));
+    this._toggleHudClass('hud-trust-rate', 'is-neg', dt < 0);
+
+    this._toggleHudClass('btn-toggle-lease-overlay', 'is-active', Boolean(scene?.showDistrictOverlay));
+
+    this._setHudText('hud-ikhlas', i18n.formatPercent(simState.ikhlas));
+    const hasIkhlas100 = Boolean(simState.ikhlas100Unlocked);
+    this._toggleHudClass('chip-ikhlas', 'is-ikhlas-100', hasIkhlas100);
+    this._toggleHudClass('hud-ikhlas-100-pill', 'hidden', !hasIkhlas100);
+    const di = Math.round((rates.dailyIkhlasDelta || 0) * 10) / 10;
+    this._setHudText('hud-ikhlas-rate', i18n.t('hud.percentPerDay', { val: i18n.formatNumber(di, { decimals: 1, showSign: true }) }));
+    this._toggleHudClass('hud-ikhlas-rate', 'is-neg', di < 0);
+    this._toggleHudClass('hud-ikhlas-rate', 'hidden', hasIkhlas100);
+
+    // Jumu'ah / Ramadan / Seasonal Event Pill
+    if (el('pill-event')) {
+      if (calendar.isRamadan(clockState)) {
+        this._setHudText('pill-event', i18n.t('time.ramadanBadge'));
+        this._setHudClass('pill-event', 'pill pill-gold');
+      } else if (calendar.isJumuah(clockState)) {
+        this._setHudText('pill-event', i18n.t('time.jumuahBadge'));
+        this._setHudClass('pill-event', 'pill pill-gold');
+      } else if (simState.activeSeasonalEvent) {
+        const wv = simState.activeSeasonalEvent.weatherVisual;
+        const evKey =
+          wv === 'monsoon'
+            ? 'season.monsoon.title'
+            : wv === 'cold_snap'
+              ? 'season.cold_snap.title'
+              : `season.${simState.activeSeasonalEvent.type}.title`;
+        this._setHudText('pill-event', i18n.t(evKey));
+        this._setHudClass('pill-event', 'pill pill-ok');
+      } else {
+        this._setHudClass('pill-event', 'pill hidden');
+      }
+    }
+
+    // Islami Bank button active Qard al-Hasan status
+    const activeLoan = bankState?.activeLoan;
+    if (el('bank-countdown-badge') && el('btn-open-bank')) {
+      if (activeLoan && activeLoan.status === bankMod.BANK_STATUS.ACTIVE) {
+        this._setHudText(
+          'bank-countdown-badge',
+          i18n.t('bank.hudBadge', {
+            days: activeLoan.daysRemaining,
+            rem: i18n.formatMoney(activeLoan.remainingPrincipal),
+          })
+        );
+        this._setHudClass('bank-countdown-badge', `pill ${activeLoan.daysRemaining <= 2 ? 'pill-err' : 'pill-gold'}`);
+      } else {
+        this._setHudClass('bank-countdown-badge', 'pill hidden');
+      }
+    }
+
+    this.syncGuidedPulse(ctx);
+  }
+
+  openGoalsModal(ctx) {
+    if (ctx) this._lastContext = ctx;
+    const modal = el('goals-modal');
+    const briefEl = el('goals-scenario-brief');
+    const listEl = el('goals-list');
+    const stdSection = el('goals-standards-section');
+    const stdListEl = el('goals-standards-list');
+    if (!modal || !listEl || !this._lastContext?.currentScenario) return;
+
+    const { currentScenario, scene, simState, bankState, clockState, endlessContinued } = this._lastContext;
+    const scTitle = scenarios.getScenarioTitle(currentScenario, i18n.getLanguage(), i18n.t);
+    const scBrief = scenarios.getScenarioBrief(currentScenario, i18n.getLanguage(), i18n.t);
+    briefEl.textContent = `${scTitle} — ${scBrief}`;
+    listEl.innerHTML = '';
+    if (stdListEl) stdListEl.innerHTML = '';
+
+    const renderGoalLi = (g) => {
+      const li = document.createElement('li');
+      li.className = `goal-item ${g.met ? 'is-met' : 'is-pending'}`;
+      const label = document.createElement('div');
+      label.className = 'goal-item-label';
+      label.textContent = `${g.met ? '✓ ' : '○ '}${this._formatGoalText(g)}`;
+      li.appendChild(label);
+
+      const pct = this._computeGoalProgressPct(g);
+      if (pct !== null) {
+        const track = document.createElement('div');
+        track.className = 'goal-bar-track';
+        const fill = document.createElement('div');
+        fill.className = `goal-bar-fill ${g.met ? 'is-met' : ''}`;
+        fill.style.width = `${pct}%`;
+        track.appendChild(fill);
+        li.appendChild(track);
+      }
+      return li;
+    };
+
+    if (currentScenario.isEndless || endlessContinued) {
+      stdSection?.classList.add('hidden');
+      const li = document.createElement('li');
+      li.className = 'goal-item is-met';
+      li.textContent = i18n.t('scenario.endlessNoTargets');
+      listEl.appendChild(li);
+    } else {
+      const evalRes = scenarios.evaluateScenarioOutcome(
+        currentScenario,
+        scene,
+        simState,
+        bankState,
+        { endlessContinued, daysElapsed: clockState?.totalDaysElapsed || 0 }
+      );
+      const milestones = evalRes.milestones || evalRes.goals;
+      const standards = evalRes.standards || [];
+
+      for (const g of milestones) {
+        listEl.appendChild(renderGoalLi(g));
+      }
+
+      if (stdSection && stdListEl) {
+        if (standards.length > 0) {
+          stdSection.classList.remove('hidden');
+          for (const g of standards) {
+            stdListEl.appendChild(renderGoalLi(g));
+          }
+        } else {
+          stdSection.classList.add('hidden');
+        }
+      }
+    }
+
+    modal.classList.remove('hidden');
+  }
+
+  _computeGoalProgressPct(g) {
+    if (g.type === 'noBankDefault' || g.type === 'zeroActiveLoan') return g.met ? 100 : 0;
+    if (g.type === 'waqfSelfSufficient') {
+      if (!g.dailyUpkeep) return g.met ? 100 : 0;
+      return Math.max(0, Math.min(100, Math.round((g.dailyWaqfIncome / g.dailyUpkeep) * 100)));
+    }
+    if (typeof g.current === 'number' && typeof g.target === 'number' && g.target > 0) {
+      return Math.max(0, Math.min(100, Math.round((g.current / g.target) * 100)));
+    }
+    return null;
+  }
+
+  _formatGoalText(g) {
+    switch (g.type) {
+      case 'popularity':
+        return `${i18n.t('goal.popularity', { val: i18n.formatNumber(g.target) })} (${i18n.formatNumber(g.current)}/${i18n.formatNumber(g.target)})`;
+      case 'ikhlas':
+        return `${i18n.t('goal.ikhlas', { val: g.target })} (${i18n.formatPercent(g.current)})`;
+      case 'maintainIkhlas':
+        return `${i18n.t('goal.maintainIkhlas', { val: g.target })} (${i18n.formatPercent(g.current)})`;
+      case 'reachIkhlas':
+        return `${i18n.t('goal.reachIkhlas', { val: g.target })} (${i18n.formatPercent(g.current)})`;
+      case 'trust':
+        return `${i18n.t('goal.trust', { val: g.target })} (${i18n.formatPercent(g.current)})`;
+      case 'minDistrictTrust':
+        return `${i18n.t('goal.minDistrictTrust', { val: g.target })} (${i18n.formatPercent(g.current)})`;
+      case 'oldMuslims':
+        return `${i18n.t('goal.oldMuslims', { val: i18n.formatNumber(g.target) })} (${i18n.formatNumber(g.current)}/${i18n.formatNumber(g.target)})`;
+      case 'newMuslims':
+        return `${i18n.t('goal.newMuslims', { val: i18n.formatNumber(g.target) })} (${i18n.formatNumber(g.current)}/${i18n.formatNumber(g.target)})`;
+      case 'buildingCount':
+        return i18n.t('goal.buildingCount', {
+          name: i18n.t(`buildings.${g.buildingId}.name`),
+          cur: g.current,
+          target: g.target,
+        });
+      case 'hostedEvent':
+        return i18n.t('goal.hostedEvent', {
+          name: i18n.t(`buildings.${g.buildingId}.name`),
+          cur: g.current,
+          target: g.target,
+        });
+      case 'waqfSelfSufficient':
+        return `${i18n.t('goal.waqfSelfSufficient', { facilities: g.minFacilities })} (${i18n.formatMoney(g.dailyWaqfIncome)} / ${i18n.formatMoney(g.dailyUpkeep)}, ${i18n.formatNumber(g.activeFacilities)}/${i18n.formatNumber(g.minFacilities)})`;
+      case 'zeroActiveLoan':
+        return g.met
+          ? i18n.t('goal.zeroActiveLoan')
+          : `${i18n.t('goal.zeroActiveLoan')} (${i18n.formatMoney(g.current)})`;
+      case 'noBankDefault':
+        return i18n.t('goal.noBankDefault');
+      case 'timeLimit':
+        return i18n.t('editor.goalTimeLimit', {
+          cur: i18n.formatNumber(g.current || 0),
+          target: i18n.formatNumber(g.target || 0),
+        });
+      default:
+        return '';
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // 3. Bottom 5-Category Slide-Up Dock & Building Cards
+  // -------------------------------------------------------------------------
+
+  _syncBuildMenuDom() {
+    const dock = el('build-dock');
+    const catRow = el('build-cat-row');
+    const drawer = el('dock-drawer');
+    const fab = el('btn-build-fab');
+    const fabIcon = el('build-fab-icon');
+    const fabLbl = el('build-fab-label');
+
+    if (dock) {
+      dock.classList.toggle('is-closed', !this.buildMenuOpen);
+      dock.classList.toggle('is-open', this.buildMenuOpen);
+      dock.classList.toggle('is-collapsed', !this.dockOpen);
+    }
+    if (catRow) catRow.classList.toggle('hidden', !this.buildMenuOpen);
+    if (drawer) {
+      const showTray = this.buildMenuOpen && this.dockOpen;
+      drawer.classList.toggle('hidden', !showTray);
+      drawer.setAttribute('aria-hidden', showTray ? 'false' : 'true');
+    }
+    if (fab) {
+      fab.setAttribute('aria-expanded', this.buildMenuOpen ? 'true' : 'false');
+      fab.classList.toggle('is-open', this.buildMenuOpen);
+    }
+    if (fabIcon) fabIcon.textContent = this.buildMenuOpen ? '✕' : '🔨';
+    if (fabLbl) {
+      fabLbl.textContent = i18n.t(this.buildMenuOpen ? 'hud.closeBuildBtn' : 'hud.buildBtn');
+      fabLbl.setAttribute('data-i18n', this.buildMenuOpen ? 'hud.closeBuildBtn' : 'hud.buildBtn');
+    }
+  }
+
+  closeBuildMenu() {
+    this.buildMenuOpen = false;
+    this.dockOpen = false;
+    this._syncBuildMenuDom();
+    this.cb.onBuildMenuChange?.({
+      menuOpen: false,
+      trayOpen: false,
+      activeCategory: this.activeCategory,
+    });
+  }
+
+  setDockOpen(open) {
+    this.dockOpen = Boolean(open);
+    if (this.dockOpen) this.buildMenuOpen = true;
+    this._syncBuildMenuDom();
+  }
+
+  renderBuildDock(ctx) {
+    if (ctx) this._lastContext = ctx;
+    const wrap = el('dock-cards');
+    if (!wrap || !this._lastContext?.simState) return;
+
+    for (const tab of document.querySelectorAll('.dock-tab')) {
+      tab.classList.toggle('is-active', tab.getAttribute('data-cat') === this.activeCategory);
+    }
+
+    const { simState, currentScenario, selectedCatalogId } = this._lastContext;
+    wrap.innerHTML = '';
+
+    const defs = placement.getBuildingsByCategory(this.activeCategory);
+    for (const def of defs) {
+      const { cost, fullCost, isIkhlasDiscounted } = placement.getEffectiveBuildCost(def, {
+        ikhlas100Unlocked: simState.ikhlas100Unlocked,
+      });
+
+      const isUnlocked =
+        (def.id === 'grand_masjid' && simState.ikhlas100Unlocked) ||
+        (simState.unlockedBuildingIds instanceof Set
+          ? simState.unlockedBuildingIds.has(def.id)
+          : simState.popularity >= (def.unlockPopularity || 0));
+
+      const req = scenarios.getUnlockRequirementForBuilding(currentScenario, def.id);
+      const reqXp = req ? req.popularity : def.unlockPopularity || 0;
+
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.setAttribute('data-building-id', def.id);
+      card.className = `building-card ${selectedCatalogId === def.id ? 'is-selected' : ''} ${!isUnlocked ? 'is-locked' : ''}`;
+
+      // Live pixel thumbnail canvas
+      const thumbWrap = document.createElement('div');
+      thumbWrap.className = 'card-thumb-row';
+
+      const canvas = document.createElement('canvas');
+      canvas.width = 42;
+      canvas.height = 42;
+      canvas.className = 'card-thumb pixel-art';
+      drawBuildingThumbnail(canvas, def.spriteKey);
+
+      const badgesCol = document.createElement('div');
+      badgesCol.className = 'card-badges-col';
+
+      const fpRow = document.createElement('div');
+      fpRow.className = 'card-fp-row';
+
+      const fp = document.createElement('span');
+      fp.className = 'card-fp';
+      fp.textContent = i18n.t(`boot.footprint.${def.size}x${def.size}`);
+
+      const daysBadge = document.createElement('span');
+      daysBadge.className = 'card-days';
+      daysBadge.textContent = i18n.t('hud.buildDaysShort', {
+        days: placement.getBuildingConstructionDays(def),
+      });
+
+      fpRow.append(fp, daysBadge);
+      badgesCol.appendChild(fpRow);
+
+      if (def.canLeaseStorefront) {
+        const leaseBadge = document.createElement('span');
+        leaseBadge.className = 'card-lease-ok';
+        leaseBadge.textContent = i18n.t('hud.storefrontShort');
+        badgesCol.appendChild(leaseBadge);
+      }
+
+      if (isIkhlasDiscounted) {
+        const discBadge = document.createElement('span');
+        discBadge.className = 'card-discount';
+        discBadge.textContent = i18n.t('sandbox.ikhlasDiscountBadge');
+        badgesCol.appendChild(discBadge);
+      } else if (!isUnlocked && def.id === 'grand_masjid') {
+        const hintBadge = document.createElement('span');
+        hintBadge.className = 'card-discount';
+        hintBadge.textContent = i18n.t('hud.ikhlasGrandHint');
+        badgesCol.appendChild(hintBadge);
+      }
+
+      thumbWrap.append(canvas, badgesCol);
+
+      const name = document.createElement('div');
+      name.className = 'card-name';
+      name.textContent = i18n.t(`buildings.${def.id}.name`);
+
+      const costRow = document.createElement('div');
+      costRow.className = 'card-cost-row';
+      if (!isUnlocked) {
+        const lockEl = document.createElement('span');
+        lockEl.className = 'card-locked-req';
+        lockEl.textContent = i18n.t('place.err.locked', { xp: i18n.formatNumber(reqXp) });
+        costRow.appendChild(lockEl);
+      } else {
+        if (isIkhlasDiscounted && fullCost) {
+          const strike = document.createElement('span');
+          strike.className = 'price-strike';
+          strike.textContent = i18n.formatMoney(fullCost);
+          costRow.appendChild(strike);
+        }
+        const costEl = document.createElement('span');
+        costEl.className = 'card-cost';
+        costEl.textContent = i18n.formatMoney(cost);
+        costRow.appendChild(costEl);
+
+        const flowEl = document.createElement('span');
+        flowEl.className = `card-flow ${def.dailyWaqfIncome > 0 ? 'is-waqf' : ''}`;
+        flowEl.textContent =
+          def.dailyWaqfIncome > 0
+            ? i18n.t('sandbox.waqfIncomeShort', { income: i18n.formatMoney(def.dailyWaqfIncome) })
+            : i18n.t('hud.upkeepShort', { cost: i18n.formatMoney(def.dailyUpkeep) });
+        costRow.appendChild(flowEl);
+      }
+
+      card.append(thumbWrap, name, costRow);
+      card.addEventListener('click', () => {
+        this.cb.onSelectCatalog?.(def.id);
+      });
+
+      wrap.appendChild(card);
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // 4. Placement Ghost Bar & Temporary Event Setup Modal
+  // -------------------------------------------------------------------------
+
+  positionPlacementBar() {
+    // v2.2.1: Placement Confirm Bar is permanently docked at bottom center of viewport via CSS
+    const bar = el('placement-confirm-bar');
+    if (!bar) return;
+    bar.style.left = '';
+    bar.style.top = '';
+  }
+
+  renderPlacementBar(pending, ctx) {
+    if (ctx) this._lastContext = ctx;
+    const bar = el('placement-confirm-bar');
+    if (!bar) return;
+
+    if (!pending) {
+      bar.classList.add('hidden');
+      bar.style.left = '';
+      bar.style.top = '';
+      return;
+    }
+
+    bar.classList.remove('hidden');
+    const { def, validation } = pending;
+    const simState = this._lastContext?.simState;
+    const bankFrozen = Boolean(this._lastContext?.bankState?.frozen);
+    const currentScenario = this._lastContext?.currentScenario;
+
+    el('confirm-building-name').textContent = i18n.t(`buildings.${def.id}.name`);
+
+    const modeBadge = el('confirm-mode-badge');
+    const discountBadge = el('confirm-discount-badge');
+    const costLine = el('confirm-cost-line');
+    const radiusLine = el('confirm-radius-line');
+    const warnLine = el('confirm-warning-line');
+    const confirmBtn = el('btn-confirm-place');
+
+    if (bankFrozen) {
+      modeBadge.textContent = i18n.t('bank.frozenNote');
+      modeBadge.className = 'pill pill-err';
+    } else if (validation.placementMode === placement.PLACEMENT_MODES.LEASE_STOREFRONT) {
+      modeBadge.textContent = i18n.t('place.mode.leaseStorefront');
+      modeBadge.className = 'pill pill-ok';
+    } else if (validation.placementMode === placement.PLACEMENT_MODES.RENT_PLOT) {
+      modeBadge.textContent = i18n.t('place.mode.rentPlot');
+      modeBadge.className = 'pill pill-ok';
+    } else if (validation.placementMode === placement.PLACEMENT_MODES.OPEN_LAND) {
+      modeBadge.textContent = i18n.t('place.mode.openLand');
+      modeBadge.className = 'pill pill-ok';
+    } else {
+      const req = scenarios.getUnlockRequirementForBuilding(currentScenario, def.id);
+      modeBadge.textContent = i18n.t(validation.reasonKey || 'place.err.blocked', {
+        need: i18n.formatMoney(validation.upfrontCost),
+        xp: i18n.formatNumber(req ? req.popularity : def.unlockPopularity),
+      });
+      modeBadge.className = 'pill pill-err';
+    }
+
+    discountBadge.classList.toggle('hidden', !validation.isIkhlasDiscounted);
+
+    const breakdownKey =
+      validation.placementMode === placement.PLACEMENT_MODES.LEASE_STOREFRONT
+        ? 'place.leaseBreakdown'
+        : 'place.costBreakdown';
+    let costText = i18n.t(breakdownKey, {
+      build: i18n.formatMoney(validation.upfrontCost),
+      upkeep: i18n.formatMoney(validation.dailyCost),
+    });
+    costText += ` | ${i18n.t('place.buildTime', { days: placement.getBuildingConstructionDays(def) })}`;
+    if (def.dailyWaqfIncome > 0) {
+      costText += ` | ${i18n.t('sandbox.waqfIncomeShort', { income: i18n.formatMoney(def.dailyWaqfIncome) })}`;
+    }
+    costLine.textContent = costText;
+
+    const radParts = [];
+    if (def.coverageRadius) radParts.push(i18n.t('place.coverageRadius', { tiles: def.coverageRadius }));
+    if (def.noiseRadius) radParts.push(i18n.t('place.noiseRadius', { tiles: def.noiseRadius }));
+    radiusLine.textContent = radParts.join(' • ');
+
+    // Guided vs Classic enforcement: strictly hide warnings in Classic mode
+    const isGuided = simState?.difficulty === config.DIFFICULTY_MODES.GUIDED;
+    if (isGuided && validation.warnings && validation.warnings.length > 0) {
+      warnLine.textContent = validation.warnings
+        .map((w) => (typeof w === 'string' ? i18n.t(w) : i18n.t(w.key, w.params)))
+        .join(' ');
+      warnLine.classList.remove('hidden');
+    } else {
+      warnLine.classList.add('hidden');
+    }
+
+    if (confirmBtn) confirmBtn.disabled = !validation.valid || bankFrozen;
+    const confirmLbl = el('confirm-place-label');
+    if (confirmLbl) {
+      confirmLbl.textContent = i18n.t('place.confirmWithCost', {
+        cost: i18n.formatMoney(validation.upfrontCost),
+      });
+    }
+    this.positionPlacementBar();
+  }
+
+  openEventConfigModal(pending) {
+    const modal = el('event-config-modal');
+    if (!modal || !pending) return;
+
+    const { def, gx, gy, facing } = pending;
+    this.pendingEventConfig = {
+      def,
+      gx,
+      gy,
+      facing,
+      durationDays: def.durationOptions[0],
+      speakerVolume: def.speakerVolumeOptions?.[1] || def.speakerVolumeOptions?.[0] || 'balanced',
+    };
+
+    el('event-modal-name').textContent = i18n.t(`buildings.${def.id}.name`);
+    this.renderEventModalOptions();
+    modal.classList.remove('hidden');
+  }
+
+  closeEventConfigModal() {
+    this.pendingEventConfig = null;
+    el('event-config-modal')?.classList.add('hidden');
+  }
+
+  renderEventModalOptions() {
+    if (!this.pendingEventConfig) return;
+    const { def, durationDays, speakerVolume } = this.pendingEventConfig;
+
+    const setupNoteEl = el('event-modal-setup-note');
+    if (setupNoteEl) {
+      setupNoteEl.textContent = i18n.t('eventModal.setupNoteDays', {
+        days: placement.getBuildingConstructionDays(def),
+      });
+    }
+
+    const durWrap = el('event-duration-options');
+    durWrap.innerHTML = '';
+    for (const d of def.durationOptions) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `pixel-btn ${d === durationDays ? 'is-active' : ''}`;
+      btn.textContent = i18n.t('eventModal.daysOption', { days: d });
+      btn.addEventListener('click', () => {
+        this.pendingEventConfig.durationDays = d;
+        this.renderEventModalOptions();
+      });
+      durWrap.appendChild(btn);
+    }
+
+    const volSection = el('event-volume-section');
+    const volWrap = el('event-volume-options');
+    if (def.speakerVolumeOptions && def.speakerVolumeOptions.length > 0) {
+      volSection.classList.remove('hidden');
+      volWrap.innerHTML = '';
+      for (const v of def.speakerVolumeOptions) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `pixel-btn ${v === speakerVolume ? 'is-active' : ''}`;
+        btn.textContent = i18n.t(`eventModal.vol.${v}`);
+        btn.addEventListener('click', () => {
+          this.pendingEventConfig.speakerVolume = v;
+          if (this._lastContext?.scene?.placementPreview) {
+            this._lastContext.scene.placementPreview.noiseRadius =
+              placement.getEffectiveNoiseRadius(def, v);
+          }
+          this.renderEventModalOptions();
+        });
+        volWrap.appendChild(btn);
+      }
+    } else {
+      volSection.classList.add('hidden');
+    }
+
+    const cost = placement.computeEventUpfrontCost(def, durationDays);
+    const funds = this._lastContext?.simState?.funds ?? Infinity;
+    const canAfford = funds >= cost && !this._lastContext?.bankState?.frozen;
+    const totalEl = el('event-total-cost');
+    if (totalEl) {
+      const baseText = i18n.t('eventModal.totalCost', { cost: i18n.formatMoney(cost) });
+      totalEl.textContent = canAfford
+        ? baseText
+        : `${baseText} — ${i18n.t('place.err.insufficientFunds', { need: i18n.formatMoney(cost) })}`;
+    }
+    const confirmBtn = el('btn-event-confirm');
+    if (confirmBtn) {
+      confirmBtn.disabled = !canAfford;
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // 5. Building Inspection & Upgrade Sheet
+  // -------------------------------------------------------------------------
+
+  closeInspectSheet() {
+    this.demolishConfirmId = null;
+    el('inspect-sheet')?.classList.add('hidden');
+  }
+
+  setBannerMessage(text, { autoDismissMs = 0 } = {}) {
+    const bar = el('tile-info-bar');
+    const txt = el('tile-info-text');
+    if (this._bannerTimer) {
+      clearTimeout(this._bannerTimer);
+      this._bannerTimer = null;
+    }
+    if (!bar || !txt) return;
+    if (!text) {
+      txt.textContent = '';
+      bar.classList.add('hidden');
+      return;
+    }
+    txt.textContent = text;
+    bar.classList.remove('hidden');
+    if (autoDismissMs > 0) {
+      this._bannerTimer = setTimeout(() => {
+        this._bannerTimer = null;
+        bar.classList.add('hidden');
+      }, autoDismissMs);
+    }
+  }
+
+  renderCityTileBanner(tile) {
+    if (!tile) return;
+
+    const distName = i18n.t(`district.${tile.district}.name`);
+    const occ = tile.occupiedBy;
+    let msg = '';
+    if (occ && !occ.isPlayer) {
+      const baseName = i18n.t(`buildings.${occ.spriteKey}.name`);
+      const name = occ.leasable
+        ? i18n.t('inspect.leasablePrefix', { name: baseName })
+        : baseName;
+      const cityDaysLeft = occ.constructionDaysLeft ?? occ.constructionDaysRemaining ?? 0;
+      const extra =
+        occ.isConstructing || cityDaysLeft > 0
+          ? ` • ${i18n.t('inspect.status.constructing', { days: Math.ceil(cityDaysLeft) })}`
+          : occ.leasable
+            ? ` • ${i18n.t('inspect.leasableHint')}`
+            : occ.spriteKey === 'vacant_lot'
+              ? ` • ${i18n.t('inspect.vacantLotHint')}`
+              : '';
+      msg = `${name} — ${distName}${extra}`;
+    } else if (tile.slotType === 'city_dev_lot') {
+      msg = `${i18n.t('terrain.city_dev_lot')} — ${distName} • ${i18n.t('inspect.cityDevLotHint')}`;
+    } else {
+      msg = `${i18n.t(`terrain.${tile.terrain}`)} — ${distName}`;
+    }
+    this.setBannerMessage(msg);
+  }
+
+  renderInspectSheet(building, ctx) {
+    if (ctx) this._lastContext = ctx;
+    const sheet = el('inspect-sheet');
+    if (!sheet || !building || !building.isPlayer || !this._lastContext) {
+      this.closeInspectSheet();
+      return;
+    }
+
+    const { scene, simState, bankState } = this._lastContext;
+    const def = placement.getBuildingDef(building.defId || building.spriteKey);
+    if (!def) {
+      this.closeInspectSheet();
+      return;
+    }
+
+    sheet.classList.remove('hidden');
+
+    // Thumbnail & Title
+    drawBuildingThumbnail(el('inspect-thumb'), building.spriteKey);
+    el('inspect-name').textContent = i18n.t(`buildings.${def.id}.name`);
+
+    const tile = scene?.tiles?.[building.gy]?.[building.gx];
+    const distKey = tile?.district || 'commercial_hub';
+    const dTrust = simState?.districtTrust?.[distKey] ?? simState?.cityTrust ?? 0;
+    el('inspect-district').textContent = i18n.t('inspect.districtTrust', {
+      district: i18n.t(`district.${distKey}.name`),
+      trust: i18n.formatPercent(dTrust),
+    });
+
+    // Status pill
+    const statusPill = el('inspect-status-pill');
+    const daysLeft = building.constructionDaysLeft ?? building.constructionDaysRemaining ?? 0;
+    if (building.isConstructing || daysLeft > 0) {
+      const daysDisplay = daysLeft >= 1 ? Math.ceil(daysLeft) : Math.round(daysLeft * 10) / 10;
+      statusPill.textContent = i18n.t('inspect.status.constructing', {
+        days: daysDisplay,
+      });
+      statusPill.className = 'pill pill-gold';
+    } else if (building.isPaused) {
+      statusPill.textContent = i18n.t('inspect.status.paused');
+      statusPill.className = 'pill pill-err';
+    } else if (building.isTemporaryEvent) {
+      statusPill.textContent = i18n.t('inspect.status.eventCountdown', {
+        days: Math.max(0, building.eventDaysRemaining || 0).toFixed(1),
+      });
+      statusPill.className = 'pill pill-gold';
+    } else {
+      statusPill.textContent = i18n.t('inspect.status.active');
+      statusPill.className = 'pill pill-ok';
+    }
+
+    // Effective metrics + synergies
+    const playerBuildings = (scene?.structures || []).filter((s) => s.isPlayer);
+    let printRed = 0;
+    let printBonus = 0;
+    const activeBakeries = [];
+    for (const b of playerBuildings) {
+      if (b.isConstructing || b.isPaused) continue;
+      const bDef = placement.getBuildingDef(b.defId || b.spriteKey);
+      if (!bDef) continue;
+      if (bDef.id === 'print_room') {
+        printRed = Math.max(printRed, bDef.synergy?.citywideDawahUpkeepReduction ?? 0.25);
+        printBonus = Math.max(printBonus, bDef.synergy?.citywideDawahEffectivenessBonus ?? 0.35);
+      } else if (bDef.id === 'waqf_bakery') {
+        activeBakeries.push({ building: b, radius: bDef.synergy?.radius ?? 4, reduction: 0.4 });
+      }
+    }
+
+    const eff = simulation.computeEffectiveBuildingMetrics(building, def, scene, {
+      printRoomUpkeepReduction: printRed,
+      printRoomDawahBonus: printBonus,
+      activeBakeries,
+    });
+
+    // Financials & synergies
+    const finEl = el('inspect-financials');
+    finEl.innerHTML = '';
+    const isLease = building.placementMode === placement.PLACEMENT_MODES.LEASE_STOREFRONT;
+    const upkeepRow = document.createElement('div');
+    upkeepRow.textContent = i18n.t(isLease ? 'inspect.leaseLine' : 'inspect.upkeepLine', {
+      cost: i18n.formatMoney(Math.round(eff.upkeep)),
+    });
+    finEl.appendChild(upkeepRow);
+
+    if (eff.waqfIncome > 0 || def.dailyWaqfIncome > 0) {
+      const waqfRow = document.createElement('div');
+      waqfRow.className = 'is-waqf-text';
+      waqfRow.textContent = i18n.t('inspect.waqfLine', {
+        income: i18n.formatMoney(Math.round(eff.waqfIncome)),
+      });
+      finEl.appendChild(waqfRow);
+    }
+
+    if ((def.id === 'food_tent' || def.id === 'iftar_pavilion') && eff.upkeep < (building.dailyCost || def.dailyUpkeep)) {
+      const syn = document.createElement('div');
+      syn.className = 'pill pill-ok';
+      syn.textContent = i18n.t('inspect.synergyBakery');
+      finEl.appendChild(syn);
+    }
+    if ((def.id === 'dawah_stall' || def.id === 'inquiry_desk' || def.id === 'library_annex') && printRed > 0) {
+      const syn = document.createElement('div');
+      syn.className = 'pill pill-ok';
+      syn.textContent = i18n.t('inspect.synergyPrint');
+      finEl.appendChild(syn);
+    }
+
+    // Community capacity & impact stats
+    const statsEl = el('inspect-stats');
+    statsEl.innerHTML = '';
+    const statRows = [];
+    if (eff.oldMuslimCapacity > 0 || def.oldMuslimCapacity > 0) {
+      statRows.push(i18n.t('inspect.statOldCap', { val: i18n.formatNumber(eff.oldMuslimCapacity) }));
+    }
+    if (eff.newMuslimSupportCapacity > 0 || def.newMuslimSupportCapacity > 0) {
+      statRows.push(i18n.t('inspect.statNewCap', { val: i18n.formatNumber(eff.newMuslimSupportCapacity) }));
+    }
+    statRows.push(i18n.t('inspect.statPop', { val: i18n.formatNumber(Math.round(eff.popularityPerDay)) }));
+    statRows.push(i18n.t('inspect.statTrust', { val: i18n.formatNumber(eff.trustDeltaPerDay, { decimals: 1 }) }));
+    for (const line of statRows) {
+      const d = document.createElement('div');
+      d.textContent = line;
+      statsEl.appendChild(d);
+    }
+
+    // Mahfil Speaker Volume selector
+    const volSection = el('inspect-volume-section');
+    const volRow = el('inspect-volume-options');
+    if (def.id === 'mahfil_stage') {
+      volSection.classList.remove('hidden');
+      volRow.innerHTML = '';
+      for (const v of def.speakerVolumeOptions || ['low', 'balanced', 'loud']) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `pixel-btn ${(building.speakerVolume || 'balanced') === v ? 'is-active' : ''}`;
+        btn.textContent = i18n.t(`inspect.volShort.${v}`);
+        btn.addEventListener('click', () => this.cb.onSetSpeakerVolume?.(building, v));
+        volRow.appendChild(btn);
+      }
+    } else {
+      volSection.classList.add('hidden');
+    }
+
+    // Action buttons
+    el('btn-inspect-rotate').textContent = `↻ ${i18n.t('inspect.facing', {
+      dir: i18n.t(`inspect.facing.${building.facing || 'sw'}`),
+    })}`;
+    el('btn-inspect-pause').textContent = i18n.t(building.isPaused ? 'inspect.resume' : 'inspect.pause');
+
+    const demBtn = el('btn-inspect-demolish');
+    const salvage = placement.computeDemolishSalvage(building);
+    if (this.demolishConfirmId === building.id) {
+      demBtn.textContent = i18n.t('inspect.confirmAction');
+    } else if (isLease) {
+      demBtn.textContent = i18n.t('inspect.endLease');
+    } else if (salvage > 0) {
+      demBtn.textContent = i18n.t('inspect.demolishWithSalvage', { salvage: i18n.formatMoney(salvage) });
+    } else {
+      demBtn.textContent = i18n.t('inspect.demolish');
+    }
+
+    // 2 Purchasable Functional Upgrades (no sprite change)
+    const upgWrap = el('inspect-upgrades');
+    upgWrap.innerHTML = '';
+    const purchased = new Set(building.upgradesPurchased || []);
+    const frozen = Boolean(bankState?.frozen);
+
+    for (const upg of def.upgrades || []) {
+      const isBought = purchased.has(upg.id);
+      const card = document.createElement('div');
+      card.className = `upgrade-row ${isBought ? 'is-bought' : ''}`;
+
+      const info = document.createElement('div');
+      info.className = 'upgrade-info';
+      const uName = document.createElement('div');
+      uName.className = 'upgrade-name';
+      uName.textContent = i18n.t(`buildings.${def.id}.${upg.i18nSlot}.name`);
+      const uDesc = document.createElement('div');
+      uDesc.className = 'upgrade-desc';
+      uDesc.textContent = i18n.t(`buildings.${def.id}.${upg.i18nSlot}.desc`);
+      info.append(uName, uDesc);
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `pixel-btn ${isBought ? 'is-active' : 'pixel-btn-gold'}`;
+      btn.disabled = isBought || frozen || (simState?.funds || 0) < upg.cost;
+      btn.textContent = isBought
+        ? `${i18n.t('inspect.upgradePurchased')} ✓`
+        : i18n.t('inspect.upgradeBuy', { cost: i18n.formatMoney(upg.cost) });
+      btn.addEventListener('click', () => this.cb.onPurchaseUpgrade?.(building, upg.id));
+
+      card.append(info, btn);
+      upgWrap.appendChild(card);
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // 6. Islami Bank Modal, Settings / Pause Modal & Outcome Modal
+  // -------------------------------------------------------------------------
+
+  openBankModal(ctx, { emergency = false } = {}) {
+    if (ctx) this._lastContext = ctx;
+    this.bankModalEmergency = Boolean(emergency);
+    const modal = el('bank-modal');
+    if (!modal || !this._lastContext) return;
+    this.renderBankModal();
+    modal.classList.remove('hidden');
+  }
+
+  closeBankModal() {
+    this.bankModalEmergency = false;
+    el('bank-modal')?.classList.add('hidden');
+  }
+
+  renderBankModal() {
+    if (!this._lastContext) return;
+    const { simState, bankState } = this._lastContext;
+    const titleEl = el('bank-modal-title');
+    const descEl = el('bank-modal-desc');
+    const bodyEl = el('bank-modal-body');
+    const actionsEl = el('bank-modal-actions');
+    if (!bodyEl || !actionsEl || !bankState || !simState) return;
+
+    const loan = bankState.activeLoan;
+    titleEl.textContent = i18n.t(this.bankModalEmergency ? 'bank.emergencyTitle' : 'bank.title');
+    descEl.textContent = i18n.t(this.bankModalEmergency ? 'bank.emergencyDesc' : 'bank.desc');
+    bodyEl.innerHTML = '';
+    actionsEl.innerHTML = '';
+
+    if (bankState.frozen) {
+      const warn = document.createElement('div');
+      warn.className = 'currency-demo';
+      warn.textContent = i18n.t('bank.frozenNote');
+      bodyEl.appendChild(warn);
+
+      const closeBtn = document.createElement('button');
+      closeBtn.type = 'button';
+      closeBtn.className = 'pixel-btn';
+      closeBtn.textContent = i18n.t('menu.close');
+      closeBtn.addEventListener('click', () => this.closeBankModal());
+      actionsEl.appendChild(closeBtn);
+      return;
+    }
+
+    if (loan && loan.status === bankMod.BANK_STATUS.ACTIVE) {
+      const grid = document.createElement('div');
+      grid.className = 'bank-stat-grid';
+      const stats = [
+        [i18n.t('bank.principal'), i18n.formatMoney(loan.principalBorrowed)],
+        [i18n.t('bank.totalRepayable'), i18n.formatMoney(loan.totalRepayable)],
+        [i18n.t('bank.remainingBalance'), i18n.formatMoney(loan.remainingPrincipal)],
+        [
+          i18n.t('bank.maturityDays', { days: loan.daysRemaining }),
+          i18n.t('bank.dailyInstallment', { amount: i18n.formatMoney(loan.dailyInstallment) }),
+        ],
+      ];
+      for (const [label, val] of stats) {
+        const box = document.createElement('div');
+        box.className = 'bank-stat-box';
+        const l = document.createElement('span');
+        l.className = 'bank-stat-label';
+        l.textContent = label;
+        const v = document.createElement('span');
+        v.className = 'bank-stat-value';
+        v.textContent = val;
+        box.append(l, v);
+        grid.appendChild(box);
+      }
+      bodyEl.appendChild(grid);
+
+      if (loan.missedInstallments > 0) {
+        const note = document.createElement('div');
+        note.className = 'currency-demo';
+        note.textContent = i18n.t('bank.missedZeroFeeNote', { count: loan.missedInstallments });
+        bodyEl.appendChild(note);
+      }
+
+      const nextInstallment = Math.min(loan.dailyInstallment, loan.remainingPrincipal);
+      const payInstBtn = document.createElement('button');
+      payInstBtn.type = 'button';
+      payInstBtn.className = 'pixel-btn';
+      payInstBtn.textContent = i18n.t('bank.payInstallment', { amount: i18n.formatMoney(nextInstallment) });
+      payInstBtn.disabled = simState.funds < nextInstallment;
+      payInstBtn.addEventListener('click', () => this.cb.onPayInstallment?.());
+
+      const payFullBtn = document.createElement('button');
+      payFullBtn.type = 'button';
+      payFullBtn.className = 'pixel-btn pixel-btn-gold';
+      payFullBtn.textContent = i18n.t('bank.payFull', { amount: i18n.formatMoney(loan.remainingPrincipal) });
+      payFullBtn.disabled = simState.funds < loan.remainingPrincipal;
+      payFullBtn.addEventListener('click', () => this.cb.onRepayFull?.());
+
+      const closeBtn = document.createElement('button');
+      closeBtn.type = 'button';
+      closeBtn.className = 'pixel-btn';
+      closeBtn.textContent = i18n.t('menu.close');
+      closeBtn.addEventListener('click', () => this.closeBankModal());
+
+      actionsEl.append(payInstBtn, payFullBtn, closeBtn);
+      return;
+    }
+
+    if (this.bankModalEmergency) {
+      const rescueAmt = bankState.scenarioFacilityAmount || 3000;
+      const grid = document.createElement('div');
+      grid.className = 'bank-stat-grid';
+      grid.innerHTML = `
+        <div class="bank-stat-box">
+          <span class="bank-stat-label">${i18n.t('bank.principal')}</span>
+          <span class="bank-stat-value">${i18n.formatMoney(rescueAmt)}</span>
+        </div>
+        <div class="bank-stat-box">
+          <span class="bank-stat-label">${i18n.t('bank.totalRepayable')}</span>
+          <span class="bank-stat-value">${i18n.formatMoney(rescueAmt)}</span>
+        </div>
+      `;
+      bodyEl.appendChild(grid);
+
+      const acceptBtn = document.createElement('button');
+      acceptBtn.type = 'button';
+      acceptBtn.className = 'pixel-btn pixel-btn-gold';
+      acceptBtn.textContent = i18n.t('bank.borrowBtn', { amount: i18n.formatMoney(rescueAmt) });
+      acceptBtn.addEventListener('click', () => this.cb.onTakeLoan?.(rescueAmt, true));
+
+      const declineBtn = document.createElement('button');
+      declineBtn.type = 'button';
+      declineBtn.className = 'pixel-btn pixel-btn-danger';
+      declineBtn.textContent = i18n.t('bank.declineInsolvency');
+      declineBtn.addEventListener('click', () => this.cb.onDeclineEmergency?.());
+
+      actionsEl.append(declineBtn, acceptBtn);
+      return;
+    }
+
+    // Voluntary access
+    const banner = document.createElement('div');
+    banner.className = 'currency-demo';
+    banner.textContent = `${i18n.t('bank.noActiveLoan')} ${i18n.t('bank.voluntaryPrompt')}`;
+    bodyEl.appendChild(banner);
+
+    const optsWrap = document.createElement('div');
+    optsWrap.className = 'option-row';
+    for (const amt of bankState.voluntaryOptions || [1500, 3000]) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'pixel-btn pixel-btn-gold';
+      btn.textContent = i18n.t('bank.borrowBtn', { amount: i18n.formatMoney(amt) });
+      btn.addEventListener('click', () => this.cb.onTakeLoan?.(amt, false));
+      optsWrap.appendChild(btn);
+    }
+    bodyEl.appendChild(optsWrap);
+
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'pixel-btn';
+    closeBtn.textContent = i18n.t('menu.close');
+    closeBtn.addEventListener('click', () => this.closeBankModal());
+    actionsEl.appendChild(closeBtn);
+  }
+
+  openSettingsModal(ctx, { fromMainMenu = false } = {}) {
+    if (ctx) this._lastContext = ctx;
+    this.restartArmed = false;
+    this.resetAllArmed = false;
+    el('menu-save-toast')?.classList.add('hidden');
+    el('settings-campaign-section')?.classList.toggle('hidden', fromMainMenu);
+    el('settings-overlays-section')?.classList.toggle('hidden', fromMainMenu);
+    this._syncSettingsModalControls(this._lastContext);
+    el('settings-modal')?.classList.remove('hidden');
+  }
+
+  _syncSettingsModalControls(ctx) {
+    if (!ctx) return;
+    const lang = i18n.getLanguage();
+    const diff = ctx.simState?.difficulty || ctx.difficulty || config.DEFAULT_DIFFICULTY;
+    const ctrl = ctx.controlMode || config.DEFAULT_CONTROL_MODE;
+    const resMode = ctx.resolutionMode || assets.getActiveResolutionMode() || config.DEFAULT_RESOLUTION_MODE;
+
+    for (const b of document.querySelectorAll('.settings-lang-btn')) {
+      b.classList.toggle('is-active', b.getAttribute('data-set-lang') === lang);
+    }
+    for (const b of document.querySelectorAll('.settings-diff-btn')) {
+      b.classList.toggle('is-active', b.getAttribute('data-set-diff') === diff);
+    }
+    for (const b of document.querySelectorAll('.settings-ctrl-btn')) {
+      b.classList.toggle('is-active', b.getAttribute('data-set-ctrl') === ctrl);
+    }
+    for (const b of document.querySelectorAll('.settings-res-btn')) {
+      b.classList.toggle('is-active', b.getAttribute('data-set-res') === resMode);
+    }
+
+    el('btn-settings-grid')?.classList.toggle('is-active', Boolean(ctx.scene?.showGridLines));
+    el('btn-settings-districts')?.classList.toggle('is-active', Boolean(ctx.scene?.showDistrictOverlay));
+    el('btn-dev-unlock-toggle')?.classList.toggle('is-active', Boolean(ctx.progression?.devUnlockAll));
+
+    const hapticsOn = ctx.hapticsEnabled !== false;
+    this.hapticsEnabled = hapticsOn;
+    const hapticsBtn = el('btn-settings-haptics');
+    if (hapticsBtn) {
+      hapticsBtn.classList.toggle('is-active', hapticsOn);
+      hapticsBtn.textContent = i18n.t(hapticsOn ? 'settings.hapticsOn' : 'settings.hapticsOff');
+    }
+
+    const sfxOn = ctx.sfxEnabled !== false;
+    const sfxBtn = el('btn-settings-sfx');
+    if (sfxBtn) {
+      sfxBtn.classList.toggle('is-active', sfxOn);
+      sfxBtn.textContent = i18n.t(sfxOn ? 'settings.sfxOn' : 'settings.sfxOff');
+    }
+
+    const rainOn = ctx.rainAmbientEnabled !== false;
+    const rainBtn = el('btn-settings-rain');
+    if (rainBtn) {
+      rainBtn.classList.toggle('is-active', rainOn);
+      rainBtn.textContent = i18n.t(rainOn ? 'settings.rainOn' : 'settings.rainOff');
+    }
+
+    const weatherOn = ctx.weatherVisualsEnabled !== false;
+    const weatherBtn = el('btn-settings-weather');
+    if (weatherBtn) {
+      weatherBtn.classList.toggle('is-active', weatherOn);
+      weatherBtn.textContent = i18n.t(weatherOn ? 'settings.weatherOn' : 'settings.weatherOff');
+    }
+
+    const sfxVol = Number.isFinite(Number(ctx.sfxVolume)) ? Number(ctx.sfxVolume) : 70;
+    const volSlider = el('input-settings-sfx-vol');
+    if (volSlider) volSlider.value = String(sfxVol);
+    const volLabel = el('label-settings-sfx-vol');
+    if (volLabel) volLabel.textContent = i18n.formatPercent(sfxVol);
+
+    const rstBtn = el('btn-menu-restart');
+    if (rstBtn) {
+      rstBtn.textContent = i18n.t(this.restartArmed ? 'inspect.confirmAction' : 'pause.restart');
+    }
+    const retEdBtn = el('btn-menu-return-editor');
+    if (retEdBtn) {
+      retEdBtn.classList.toggle('hidden', !ctx.testingFromEditor);
+    }
+    const wipeBtn = el('btn-reset-all-saves');
+    if (wipeBtn) {
+      wipeBtn.textContent = i18n.t(this.resetAllArmed ? 'inspect.confirmAction' : 'pause.resetAll');
+    }
+  }
+
+  showOutcomeModal(outcome, ctx) {
+    if (ctx) this._lastContext = ctx;
+    const modal = el('outcome-modal');
+    const titleEl = el('outcome-modal-title');
+    const descEl = el('outcome-modal-desc');
+    const adviceEl = el('outcome-advice-box');
+    const actionsEl = el('outcome-modal-actions');
+    if (!modal || !titleEl || !descEl || !actionsEl || !this._lastContext) return;
+
+    const { currentScenario, progression, simState, scene } = this._lastContext;
+    adviceEl.classList.add('hidden');
+    actionsEl.innerHTML = '';
+
+    if (outcome.status === 'victory') {
+      const isTut = Boolean(currentScenario?.isTutorial);
+      titleEl.textContent = i18n.t(isTut ? 'outcome.tutorialVictoryTitle' : 'outcome.victoryTitle');
+      descEl.textContent = i18n.t(isTut ? 'outcome.tutorialVictoryDesc' : 'outcome.victoryDesc');
+
+      if (isTut) {
+        const s1Btn = document.createElement('button');
+        s1Btn.type = 'button';
+        s1Btn.className = 'pixel-btn pixel-btn-gold';
+        s1Btn.textContent = i18n.t('outcome.continueToS1');
+        s1Btn.addEventListener('click', () => {
+          modal.classList.add('hidden');
+          this.cb.onStartNextScenario?.('s1');
+        });
+        actionsEl.appendChild(s1Btn);
+
+        const listBtn = document.createElement('button');
+        listBtn.type = 'button';
+        listBtn.className = 'pixel-btn';
+        listBtn.textContent = i18n.t('menu.campaign');
+        listBtn.addEventListener('click', () => {
+          modal.classList.add('hidden');
+          this.openScenariosModal(this._lastContext);
+        });
+        actionsEl.appendChild(listBtn);
+      } else {
+        const keepBtn = document.createElement('button');
+        keepBtn.type = 'button';
+        keepBtn.className = 'pixel-btn';
+        keepBtn.textContent = i18n.t('outcome.keepPlaying');
+        keepBtn.addEventListener('click', () => {
+          modal.classList.add('hidden');
+          this.cb.onKeepPlayingEndless?.();
+        });
+        actionsEl.appendChild(keepBtn);
+
+        const nextId = scenarios.getNextScenarioId(currentScenario.id);
+        if (nextId && scenarios.isScenarioUnlocked(nextId, progression)) {
+          const nextBtn = document.createElement('button');
+          nextBtn.type = 'button';
+          nextBtn.className = 'pixel-btn pixel-btn-gold';
+          nextBtn.textContent = i18n.t('outcome.nextScenario');
+          nextBtn.addEventListener('click', () => {
+            modal.classList.add('hidden');
+            this.cb.onStartNextScenario?.(nextId);
+          });
+          actionsEl.appendChild(nextBtn);
+        }
+
+        const listBtn = document.createElement('button');
+        listBtn.type = 'button';
+        listBtn.className = 'pixel-btn';
+        listBtn.textContent = i18n.t('menu.campaign');
+        listBtn.addEventListener('click', () => {
+          modal.classList.add('hidden');
+          this.openScenariosModal(this._lastContext);
+        });
+        actionsEl.appendChild(listBtn);
+      }
+    } else {
+      const isTrustFail = outcome.reason === 'trust_collapsed';
+      const isTimeFail = outcome.reason === 'time_expired';
+      titleEl.textContent = i18n.t(
+        isTimeFail
+          ? 'outcome.failTimeTitle'
+          : isTrustFail
+            ? 'outcome.failTrustTitle'
+            : 'outcome.failInsolvencyTitle'
+      );
+      descEl.textContent = i18n.t(
+        isTimeFail
+          ? 'outcome.failTimeDesc'
+          : isTrustFail
+            ? 'outcome.failTrustDesc'
+            : 'outcome.failInsolvencyDesc'
+      );
+
+      if (!isTrustFail && !isTimeFail) {
+        const adv = bankMod.buildInsolvencyAdvice(simState, scene);
+        adviceEl.innerHTML = `<strong>${i18n.t('bank.insolvencyAdviceTitle')}:</strong> ${i18n.t('bank.insolvencyAdviceBody', {
+          upkeep: i18n.formatMoney(adv.dailyUpkeep),
+          waqf: i18n.formatMoney(adv.dailyWaqfIncome),
+          gap: i18n.formatMoney(adv.gap),
+          shops: i18n.formatNumber(adv.recommendedWaqfShops),
+        })}`;
+        adviceEl.classList.remove('hidden');
+      }
+
+      const restartBtn = document.createElement('button');
+      restartBtn.type = 'button';
+      restartBtn.className = 'pixel-btn pixel-btn-gold';
+      restartBtn.textContent = i18n.t('pause.restart');
+      restartBtn.addEventListener('click', () => {
+        modal.classList.add('hidden');
+        this.cb.onRestartScenario?.();
+      });
+
+      const listBtn = document.createElement('button');
+      listBtn.type = 'button';
+      listBtn.className = 'pixel-btn';
+      listBtn.textContent = i18n.t('menu.campaign');
+      listBtn.addEventListener('click', () => {
+        modal.classList.add('hidden');
+        this.openScenariosModal(this._lastContext);
+      });
+
+      if (this._lastContext.testingFromEditor) {
+        const edBtn = document.createElement('button');
+        edBtn.type = 'button';
+        edBtn.className = 'pixel-btn';
+        edBtn.textContent = i18n.t('editor.returnToEditor');
+        edBtn.addEventListener('click', () => {
+          modal.classList.add('hidden');
+          this.cb.onReturnToEditor?.();
+        });
+        actionsEl.append(edBtn, restartBtn);
+      } else {
+        actionsEl.append(listBtn, restartBtn);
+      }
+    }
+
+    modal.classList.remove('hidden');
+  }
+
+  openWelcomeTutorialModal() {
+    el('tutorial-welcome-modal')?.classList.remove('hidden');
+  }
+
+  closeAllModals() {
+    for (const id of [
+      'scenarios-modal',
+      'goals-modal',
+      'event-config-modal',
+      'bank-modal',
+      'settings-modal',
+      'guide-modal',
+      'credits-modal',
+      'outcome-modal',
+      'tutorial-welcome-modal',
+      'custom-hub-modal',
+      'import-scenario-modal',
+      'export-scenario-modal',
+    ]) {
+      el(id)?.classList.add('hidden');
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // 8. Custom Scenarios Hub, Import & Export Modals (strictly textContent)
+  // -------------------------------------------------------------------------
+
+  openCustomHubModal(ctx) {
+    if (ctx) this._lastContext = ctx;
+    this.hubDeleteArmedId = null;
+    this.renderCustomHubModal(this._lastContext);
+    el('custom-hub-modal')?.classList.remove('hidden');
+  }
+
+  renderCustomHubModal(ctx) {
+    if (ctx) this._lastContext = ctx;
+    const listEl = el('custom-hub-list');
+    if (!listEl) return;
+    listEl.innerHTML = '';
+
+    const items = Array.isArray(this._lastContext?.customScenarios)
+      ? this._lastContext.customScenarios
+      : scenarios.getAllCustomScenarios();
+
+    if (items.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'currency-demo';
+      empty.textContent = i18n.t('hub.empty');
+      listEl.appendChild(empty);
+      return;
+    }
+
+    const lang = i18n.getLanguage();
+    for (const sc of items) {
+      const card = document.createElement('div');
+      card.className = 'scenario-card';
+
+      const top = document.createElement('div');
+      top.className = 'scenario-card-top';
+      const title = document.createElement('span');
+      title.className = 'scenario-card-title';
+      title.textContent = scenarios.getScenarioTitle(sc, lang, i18n.t);
+      top.appendChild(title);
+
+      const goalCount = this._countScenarioGoals(sc);
+      const ruleCount = Array.isArray(sc.customRules) ? sc.customRules.length : 0;
+      const statsPill = document.createElement('span');
+      statsPill.className = 'pill pill-gold';
+      statsPill.textContent = i18n.t('hub.statsLine', {
+        size: sc.size,
+        goals: goalCount,
+        rules: ruleCount,
+      });
+      top.appendChild(statsPill);
+
+      const brief = document.createElement('p');
+      brief.className = 'modal-note';
+      brief.textContent = scenarios.getScenarioBrief(sc, lang, i18n.t);
+
+      const btnRow = document.createElement('div');
+      btnRow.className = 'option-row';
+
+      const playBtn = document.createElement('button');
+      playBtn.type = 'button';
+      playBtn.className = 'pixel-btn pixel-btn-gold';
+      playBtn.textContent = i18n.t('hub.play');
+      playBtn.addEventListener('click', () => {
+        el('custom-hub-modal')?.classList.add('hidden');
+        this.cb.onPlayCustomScenario?.(sc.id);
+      });
+
+      const editBtn = document.createElement('button');
+      editBtn.type = 'button';
+      editBtn.className = 'pixel-btn';
+      editBtn.textContent = i18n.t('hub.edit');
+      editBtn.addEventListener('click', () => {
+        el('custom-hub-modal')?.classList.add('hidden');
+        this.cb.onOpenEditor?.(sc);
+      });
+
+      const shareBtn = document.createElement('button');
+      shareBtn.type = 'button';
+      shareBtn.className = 'pixel-btn';
+      shareBtn.textContent = i18n.t('hub.share');
+      shareBtn.addEventListener('click', () => {
+        el('custom-hub-modal')?.classList.add('hidden');
+        this.openExportModal(sc);
+      });
+
+      const dupBtn = document.createElement('button');
+      dupBtn.type = 'button';
+      dupBtn.className = 'pixel-btn';
+      dupBtn.textContent = i18n.t('hub.duplicate');
+      dupBtn.addEventListener('click', () => {
+        this.cb.onDuplicateCustomScenario?.(sc);
+      });
+
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'pixel-btn pixel-btn-danger';
+      const armed = this.hubDeleteArmedId === sc.id;
+      delBtn.textContent = i18n.t(armed ? 'hub.confirmDelete' : 'hub.delete');
+      delBtn.addEventListener('click', () => {
+        if (this.hubDeleteArmedId !== sc.id) {
+          this.hubDeleteArmedId = sc.id;
+          this.renderCustomHubModal(this._lastContext);
+          return;
+        }
+        this.hubDeleteArmedId = null;
+        this.cb.onDeleteCustomScenario?.(sc.id);
+      });
+
+      btnRow.append(playBtn, editBtn, shareBtn, dupBtn, delBtn);
+      card.append(top, brief, btnRow);
+      listEl.appendChild(card);
+    }
+  }
+
+  _countScenarioGoals(sc) {
+    const vt = sc?.victoryTargets || {};
+    let n = 0;
+    if (typeof vt.popularity === 'number') n += 1;
+    if (typeof vt.trust === 'number') n += 1;
+    if (typeof vt.minDistrictTrust === 'number') n += 1;
+    if (typeof vt.oldMuslims === 'number') n += 1;
+    if (typeof vt.newMuslims === 'number') n += 1;
+    if (vt.waqfSelfSufficient) n += 1;
+    if (vt.zeroActiveLoanGoal) n += 1;
+    if (Array.isArray(vt.requiredBuildings)) n += vt.requiredBuildings.length;
+    return n;
+  }
+
+  openImportModal() {
+    this.pendingImportedScenario = null;
+    const fileInp = el('input-import-file');
+    if (fileInp) fileInp.value = '';
+    const nameLbl = el('import-chosen-filename');
+    if (nameLbl) nameLbl.textContent = '';
+    const codeInp = el('input-import-code');
+    if (codeInp) codeInp.value = '';
+    el('import-preview-box')?.classList.add('hidden');
+    el('import-error-box')?.classList.add('hidden');
+    const confirmBtn = el('btn-import-confirm');
+    if (confirmBtn) confirmBtn.disabled = true;
+    el('import-scenario-modal')?.classList.remove('hidden');
+  }
+
+  _showImportError(msg) {
+    this.pendingImportedScenario = null;
+    el('import-preview-box')?.classList.add('hidden');
+    const errEl = el('import-error-box');
+    if (errEl) {
+      errEl.textContent = msg;
+      errEl.classList.remove('hidden');
+    }
+    const confirmBtn = el('btn-import-confirm');
+    if (confirmBtn) confirmBtn.disabled = true;
+  }
+
+  async _validateImportPayload(kind, rawText) {
+    const manifest = assets.getManifest?.() || null;
+    let res;
+    if (kind === 'json') {
+      res = scenarioIO.importScenarioFromJson(rawText, manifest);
+    } else {
+      res = await scenarioIO.decodeShareCode(rawText, manifest);
+    }
+    if (!res || !res.ok || !res.scenario) {
+      const msg = (res?.errors || ['Invalid scenario data']).join(' • ');
+      this._showImportError(msg);
+      return;
+    }
+
+    this.pendingImportedScenario = res.scenario;
+    el('import-error-box')?.classList.add('hidden');
+    const prevEl = el('import-preview-box');
+    if (prevEl) {
+      prevEl.textContent = i18n.t('io.previewSummary', {
+        title: scenarios.getScenarioTitle(res.scenario, i18n.getLanguage(), i18n.t),
+        size: res.scenario.size,
+        goals: this._countScenarioGoals(res.scenario),
+        rules: (res.scenario.customRules || []).length,
+      });
+      prevEl.classList.remove('hidden');
+    }
+    const confirmBtn = el('btn-import-confirm');
+    if (confirmBtn) confirmBtn.disabled = false;
+  }
+
+  async openExportModal(scenario) {
+    if (!scenario) return;
+    this.exportingScenario = scenario;
+    this.exportShareCode = '';
+
+    const summaryEl = el('export-scenario-summary');
+    if (summaryEl) {
+      summaryEl.textContent = `${scenarios.getScenarioTitle(scenario, i18n.getLanguage(), i18n.t)} • ${i18n.t('hub.statsLine', {
+        size: scenario.size,
+        goals: this._countScenarioGoals(scenario),
+        rules: (scenario.customRules || []).length,
+      })}`;
+    }
+    el('export-toast')?.classList.add('hidden');
+    const out = el('output-share-code');
+    if (out) out.value = '...';
+    el('export-scenario-modal')?.classList.remove('hidden');
+
+    try {
+      const code = await scenarioIO.encodeShareCode(scenario);
+      this.exportShareCode = code;
+      if (out) out.value = code;
+    } catch (err) {
+      if (out) out.value = String(err?.message || err);
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // 7. Guided vs. Classic Difficulty Enforcement (Pulse Drawer & Toast)
+  // -------------------------------------------------------------------------
+
+  syncGuidedPulse(ctx) {
+    if (!ctx) return;
+    const isGuided = ctx.simState?.difficulty === config.DIFFICULTY_MODES.GUIDED;
+    el('btn-toggle-pulse')?.classList.toggle('hidden', !isGuided);
+    if (!isGuided) {
+      this.pulseDrawerOpen = false;
+      el('pulse-panel')?.classList.add('hidden');
+      el('pulse-toast')?.classList.add('hidden');
+    } else {
+      this.renderPulseDrawer(ctx);
+    }
+  }
+
+  renderPulseDrawer(ctx) {
+    const panel = el('pulse-panel');
+    const list = el('pulse-list');
+    if (!panel || !list) return;
+    const isGuided = ctx?.simState?.difficulty === config.DIFFICULTY_MODES.GUIDED;
+    if (!isGuided || !this.pulseDrawerOpen) {
+      panel.classList.add('hidden');
+      return;
+    }
+
+    panel.classList.remove('hidden');
+    list.innerHTML = '';
+    const queue = ctx.simState.advisorQueue || [];
+    const seenIds = new Set();
+    const seenTexts = new Set();
+    const uniqueItems = [];
+    for (const item of queue) {
+      if (!item || !item.key) continue;
+      const tipId = simulation.getAdvisorEntryId(item);
+      const renderedText = i18n.t(item.key, item.params);
+      const normText = String(renderedText || '').trim().toLowerCase();
+      if (!normText || seenIds.has(tipId) || seenTexts.has(normText)) continue;
+      seenIds.add(tipId);
+      seenTexts.add(normText);
+      uniqueItems.push(renderedText);
+    }
+    if (uniqueItems.length === 0) {
+      const li = document.createElement('li');
+      li.textContent = i18n.t('pulse.empty');
+      list.appendChild(li);
+      return;
+    }
+    for (const text of uniqueItems) {
+      const li = document.createElement('li');
+      li.textContent = text;
+      list.appendChild(li);
+    }
+  }
+
+  showPulseToast(entry, ctx) {
+    const isGuided = (ctx || this._lastContext)?.simState?.difficulty === config.DIFFICULTY_MODES.GUIDED;
+    const toast = el('pulse-toast');
+    if (!toast || !isGuided || !entry) return;
+
+    toast.textContent = i18n.t(entry.key, entry.params);
+    toast.classList.remove('hidden');
+    if (this.pulseToastTimer) clearTimeout(this.pulseToastTimer);
+    this.pulseToastTimer = setTimeout(() => {
+      toast.classList.add('hidden');
+    }, 5200);
+  }
+
+  refreshAllVisible(ctx) {
+    if (ctx) this._lastContext = ctx;
+    if (!this._lastContext) return;
+    this.renderMainMenu(this._lastContext);
+    this.updateHud(this._lastContext);
+    this._syncBuildMenuDom();
+    this.renderBuildDock(this._lastContext);
+    this.renderPlacementBar(this._lastContext.pendingPlacement, this._lastContext);
+    if (!el('inspect-sheet')?.classList.contains('hidden')) {
+      this.renderInspectSheet(this._lastContext.scene?.selectedStructure, this._lastContext);
+    }
+    if (!el('bank-modal')?.classList.contains('hidden')) {
+      this.renderBankModal();
+    }
+    if (!el('goals-modal')?.classList.contains('hidden')) {
+      this.openGoalsModal(this._lastContext);
+    }
+    if (!el('scenarios-modal')?.classList.contains('hidden')) {
+      this.renderScenariosModal();
+    }
+    if (!el('custom-hub-modal')?.classList.contains('hidden')) {
+      this.renderCustomHubModal(this._lastContext);
+    }
+    if (!el('settings-modal')?.classList.contains('hidden')) {
+      this._syncSettingsModalControls(this._lastContext);
+    }
+    if (this.pendingEventConfig) {
+      this.renderEventModalOptions();
+    }
+  }
+}

@@ -1,0 +1,753 @@
+<!DOCTYPE html>
+<html lang="en" data-lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#1b5e4a">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title data-i18n="app.title">Islamic Community &amp; Dawah Tycoon</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" type="image/png" href="./favicon.png">
+  <link rel="apple-touch-icon" href="./assets/icon-192.png">
+  <link rel="stylesheet" href="./css/style.css">
+</head>
+<body>
+  <div id="app">
+    <!-- 1. Zero-Scroll 2-Column Landscape Main Menu Screen -->
+    <section id="main-menu-screen" class="main-menu" aria-label="Main Menu">
+      <div class="menu-card pixel-panel menu-landscape-grid">
+        <!-- Left Column (~44%): Geometric Crest, Title, Subtitle, Version & Lang Toggle -->
+        <div class="menu-col-brand">
+          <!-- Strictly zero-tasweer geometric emerald-gold 8-point Islamic star crest -->
+          <svg class="menu-emblem" viewBox="0 0 80 80" width="76" height="76" aria-hidden="true">
+            <rect x="4" y="4" width="72" height="72" fill="#0b3b2c" stroke="#f4c553" stroke-width="2.5" />
+            <rect x="10" y="10" width="60" height="60" fill="none" stroke="#24946c" stroke-width="1.5" />
+            <rect x="23" y="23" width="34" height="34" fill="none" stroke="#f4c553" stroke-width="2" />
+            <rect x="23" y="23" width="34" height="34" transform="rotate(45 40 40)" fill="none" stroke="#f4c553" stroke-width="2" />
+            <polygon points="40,18 46,34 62,40 46,46 40,62 34,46 18,40 34,34" fill="#156247" stroke="#f2e4c9" stroke-width="1.2" />
+            <circle cx="40" cy="40" r="6.5" fill="#f4c553" />
+          </svg>
+          <h1 class="menu-title" data-i18n="app.title">Islamic Community &amp; Dawah Tycoon</h1>
+          <p class="menu-sub" data-i18n="app.subtitle">16-Bit Halal Community &amp; Waqf Strategy</p>
+          <div class="menu-brand-meta">
+            <span class="menu-version-tag pill pill-ok" data-i18n="app.versionTag">v2.4.0 • Landscape Edition</span>
+            <button type="button" id="btn-menu-lang" class="pixel-btn pixel-btn-gold menu-lang-btn" aria-label="Toggle Language and Currency">
+              <span data-i18n="app.langToggleLabel">EN/$ | বাংলা/৳</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Right Column (~54%): 2-Column Tactile Beveled Button Grid -->
+        <div class="menu-col-actions">
+          <button type="button" id="btn-mm-continue" class="pixel-btn pixel-btn-gold menu-btn menu-span-2 hidden">
+            <span class="menu-btn-main" data-i18n="menu.continue">Continue Saved City</span>
+            <span id="mm-continue-sub" class="menu-btn-sub"></span>
+          </button>
+
+          <button type="button" id="btn-mm-campaign" class="pixel-btn pixel-btn-emerald menu-btn">
+            <span class="menu-btn-main" data-i18n="menu.campaign">Campaign Scenarios</span>
+          </button>
+
+          <button type="button" id="btn-mm-custom-hub" class="pixel-btn pixel-btn-emerald menu-btn">
+            <span class="menu-btn-main" data-i18n="menu.customHub">Custom Scenarios &amp; Builder</span>
+          </button>
+
+          <button type="button" id="btn-mm-endless" class="pixel-btn menu-btn" disabled>
+            <span class="menu-btn-main" data-i18n="menu.endless">Endless Sandbox</span>
+            <span id="mm-endless-status" class="menu-btn-sub">0/10 Scenarios Completed</span>
+          </button>
+
+          <button type="button" id="btn-mm-guide" class="pixel-btn menu-btn">
+            <span class="menu-btn-main" data-i18n="menu.guide">How to Play / Tutorial</span>
+          </button>
+
+          <button type="button" id="btn-mm-settings" class="pixel-btn menu-btn">
+            <span class="menu-btn-main" data-i18n="menu.settings">Settings</span>
+          </button>
+
+          <button type="button" id="btn-mm-credits" class="pixel-btn menu-btn menu-credits-btn">
+            <span class="menu-btn-main" data-i18n="menu.credits">Credits &amp; Transparency</span>
+          </button>
+
+          <a id="link-download-apk" class="apk-download-link menu-span-2" href="./downloads/islamic-dawah-tycoon.apk" download="islamic-dawah-tycoon.apk">
+            <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M7 2 H9 V8 H12 L8 12 L4 8 H7 Z" fill="currentColor"/><rect x="3" y="13" width="10" height="2" fill="currentColor"/></svg>
+            <span data-i18n="menu.downloadApk">Download Android APK (v2.4.0)</span>
+          </a>
+        </div>
+      </div>
+    </section>
+
+    <!-- Active Gameplay Shell (Full-bleed canvas with 4 floating corner HUD clusters) -->
+    <div id="game-shell" class="game-shell hidden">
+      <!-- Isometric City Viewport Stage -->
+      <main id="viewport-stage">
+        <canvas id="game-canvas" class="pixel-art" aria-label="Isometric City Viewport"></canvas>
+
+        <!-- Open Corner-HUD Layer (Top-Center & Bottom-Center stay completely open!) -->
+        <div id="corner-hud-layer" class="corner-hud-layer">
+          <!-- 1. Top-Left Stylized Stat Card (~196px wide, untruncated Popularity/Funds/Local/New) -->
+          <section id="hud-top-left" class="corner-card corner-top-left pixel-panel" aria-label="Community Resources">
+            <div class="stat-row" id="chip-pop">
+              <span class="stat-lbl">
+                <svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true"><polygon points="8,1 10,6 15,8 10,10 8,15 6,10 1,8 6,6" fill="#f4c553"/></svg>
+                <span data-i18n="hud.micro.xp">Popularity</span>
+              </span>
+              <span class="stat-val-group">
+                <span id="hud-pop" class="metric-val">0</span>
+                <span id="hud-pop-rate" class="metric-sub">+0/d</span>
+              </span>
+            </div>
+
+            <div class="stat-row" id="chip-funds">
+              <span class="stat-lbl">
+                <svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="#63f2a0" stroke-width="2"/><rect x="7" y="4" width="2" height="8" fill="#63f2a0"/></svg>
+                <span data-i18n="hud.micro.funds">Funds</span>
+              </span>
+              <span class="stat-val-group">
+                <span id="hud-funds" class="metric-val">$9,000</span>
+                <span id="hud-funds-net" class="metric-sub">+$0/d</span>
+              </span>
+            </div>
+
+            <div class="stat-row" id="chip-old" title="Old Muslims (Practicing Local Muslims)">
+              <span class="stat-lbl">
+                <svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true"><path d="M8 2 L12 6 L12 14 L4 14 L4 6 Z" fill="#a8f0c6"/></svg>
+                <span data-i18n="hud.micro.local">Local</span>
+              </span>
+              <span class="stat-val-group">
+                <span id="hud-old" class="metric-val">45</span>
+                <span id="hud-old-rate" class="metric-sub">+0/d</span>
+              </span>
+            </div>
+
+            <div class="stat-row" id="chip-new" title="New Muslims (Reverts)">
+              <span class="stat-lbl">
+                <svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true"><rect x="3.5" y="3.5" width="9" height="9" fill="none" stroke="#7cd8ff" stroke-width="1.4"/><rect x="3.5" y="3.5" width="9" height="9" transform="rotate(45 8 8)" fill="none" stroke="#7cd8ff" stroke-width="1.4"/><path d="M8 11 L8 5 M8 7 L10.5 5.5 M8 8 L5.5 6.5" stroke="#a8f0c6" stroke-width="1.4" fill="none"/></svg>
+                <span data-i18n="hud.micro.new">New</span>
+              </span>
+              <span class="stat-val-group">
+                <span id="hud-new" class="metric-val">2</span>
+                <span id="hud-new-rate" class="metric-sub">+0/d</span>
+              </span>
+            </div>
+          </section>
+
+          <!-- 2. Top-Right Standing + Action Cluster -->
+          <section id="hud-top-right" class="corner-top-right" aria-label="Standing and Actions">
+            <div class="corner-action-bar pixel-panel">
+              <button type="button" id="btn-open-menu" class="pixel-btn corner-icon-btn" aria-label="Menu and Settings" title="Menu">
+                <span>≡</span>
+              </button>
+              <button type="button" id="btn-open-goals" class="pixel-btn pixel-btn-gold corner-goals-btn">Goals 0/6</button>
+              <button type="button" id="btn-open-bank" class="pixel-btn corner-icon-btn" title="Islami Bank" aria-label="Islami Bank">
+                <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><polygon points="8,1 15,5 1,5" fill="currentColor"/><rect x="3" y="6" width="2" height="6" fill="currentColor"/><rect x="7" y="6" width="2" height="6" fill="currentColor"/><rect x="11" y="6" width="2" height="6" fill="currentColor"/><rect x="1" y="13" width="14" height="2" fill="currentColor"/></svg>
+              </button>
+              <button type="button" id="btn-toggle-lease-overlay" class="pixel-btn corner-icon-btn" title="District & Lease Overlay" aria-label="District and Lease Overlay">
+                <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><polygon points="1,4 6,2 10,4 15,2 15,12 10,14 6,12 1,14" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
+              </button>
+              <button type="button" id="btn-toggle-pulse" class="pixel-btn corner-icon-btn" title="Community Pulse" aria-label="Community Pulse">
+                <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><polyline points="1,9 4,9 6,3 9,13 11,7 15,7" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>
+              </button>
+              <button type="button" id="btn-lang-toggle" class="pixel-btn pixel-btn-gold corner-lang-btn" aria-label="Toggle Language and Currency">
+                <span data-i18n="app.langShort">EN|বাং</span>
+              </button>
+            </div>
+
+            <div class="corner-card corner-standing-card pixel-panel">
+              <div class="stat-row" id="chip-trust">
+                <span class="stat-lbl">
+                  <svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true"><path d="M8 1 L14 3 L14 8 C14 11.5 11 14 8 15 C5 14 2 11.5 2 8 L2 3 Z" fill="none" stroke="#f2e4c9" stroke-width="1.8"/></svg>
+                  <span data-i18n="hud.micro.trust">Trust</span>
+                </span>
+                <span class="stat-val-group">
+                  <span id="hud-trust" class="metric-val">28%</span>
+                  <span id="hud-trust-rate" class="metric-sub">+0%/d</span>
+                </span>
+              </div>
+
+              <div class="stat-row" id="chip-ikhlas">
+                <span class="stat-lbl">
+                  <svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true"><rect x="3" y="3" width="10" height="10" fill="none" stroke="#f4c553" stroke-width="1.6"/><rect x="3" y="3" width="10" height="10" transform="rotate(45 8 8)" fill="none" stroke="#f4c553" stroke-width="1.6"/></svg>
+                  <span data-i18n="hud.micro.ikhlas">Ikhlas</span>
+                </span>
+                <span class="stat-val-group">
+                  <span id="hud-ikhlas" class="metric-val">75%</span>
+                  <span id="hud-ikhlas-rate" class="metric-sub">+0%/d</span>
+                  <span id="hud-ikhlas-100-pill" class="pill pill-gold metric-mini-pill hidden" data-i18n="hud.ikhlas100Pill">75% OFF</span>
+                </span>
+              </div>
+            </div>
+
+            <div class="corner-badge-stack">
+              <span id="bank-countdown-badge" class="pill pill-gold hidden"></span>
+              <span id="hud-timelimit-badge" class="pill pill-err hidden"></span>
+            </div>
+          </section>
+
+          <!-- 3. Bottom-Left Time & Speed Capsule (with stacked weather/season badge) -->
+          <section id="hud-bottom-left" class="corner-bottom-left" aria-label="Time and Simulation Speed">
+            <span id="pill-event" class="pill corner-event-pill hidden"></span>
+            <div class="time-speed-capsule pixel-panel">
+              <div class="capsule-cal-row">
+                <span id="hud-phase-icon" class="hud-svg-icon" aria-hidden="true">
+                  <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><circle cx="8" cy="8" r="3.5" fill="currentColor"/><line x1="8" y1="1" x2="8" y2="3" stroke="currentColor" stroke-width="1.6"/><line x1="8" y1="13" x2="8" y2="15" stroke="currentColor" stroke-width="1.6"/><line x1="1" y1="8" x2="3" y2="8" stroke="currentColor" stroke-width="1.6"/><line x1="13" y1="8" x2="15" y2="8" stroke="currentColor" stroke-width="1.6"/></svg>
+                </span>
+                <span id="calendar-line" class="hud-cal-text">Muharram Day 1</span>
+                <span class="capsule-dot">•</span>
+                <span id="hud-phase-countdown" class="hud-countdown">0:20</span>
+              </div>
+              <div class="phase-bar-track"><div id="phase-bar-fill"></div></div>
+              <div class="speed-group" role="group" aria-label="Simulation Speed">
+                <button type="button" class="pixel-btn speed-btn" data-speed="0" title="Pause">⏸</button>
+                <button type="button" class="pixel-btn speed-btn is-active" data-speed="1">1×</button>
+                <button type="button" class="pixel-btn speed-btn" data-speed="2">2×</button>
+                <button type="button" class="pixel-btn speed-btn" data-speed="3">3×</button>
+              </div>
+            </div>
+          </section>
+
+          <!-- 4. Bottom-Right Single Build Button -> Expanding Category Row & Building Card Tray -->
+          <section id="hud-bottom-right" class="corner-bottom-right" aria-label="Building Catalog">
+            <div id="build-dock" class="fab-build-dock is-closed" aria-label="Building Catalog">
+              <div id="dock-drawer" class="dock-drawer hidden" aria-hidden="true">
+                <div id="dock-cards" class="dock-cards"></div>
+              </div>
+              <div class="fab-build-row">
+                <div id="build-cat-row" class="build-cat-row hidden" role="tablist">
+                  <button type="button" class="pixel-btn dock-tab is-active" data-cat="masjids">
+                    <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M8 2 L12 6 L12 14 L4 14 L4 6 Z" fill="currentColor"/></svg>
+                    <span data-i18n="category.masjids">Masjids</span>
+                  </button>
+                  <button type="button" class="pixel-btn dock-tab" data-cat="charity">
+                    <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><rect x="6" y="2" width="4" height="12" fill="currentColor"/><rect x="2" y="6" width="12" height="4" fill="currentColor"/></svg>
+                    <span data-i18n="category.charity">Charity</span>
+                  </button>
+                  <button type="button" class="pixel-btn dock-tab" data-cat="dawah">
+                    <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M2 3 L8 4 L8 13 L2 12 Z M14 3 L8 4 L8 13 L14 12 Z" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
+                    <span data-i18n="category.dawah">Dawah</span>
+                  </button>
+                  <button type="button" class="pixel-btn dock-tab" data-cat="waqf">
+                    <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="2"/><rect x="7" y="4" width="2" height="8" fill="currentColor"/></svg>
+                    <span data-i18n="category.waqf">Waqf</span>
+                  </button>
+                  <button type="button" class="pixel-btn dock-tab" data-cat="events">
+                    <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><polygon points="8,1 10,6 15,8 10,10 8,15 6,10 1,8 6,6" fill="currentColor"/></svg>
+                    <span data-i18n="category.events">Events</span>
+                  </button>
+                </div>
+                <button type="button" id="btn-build-fab" class="pixel-btn pixel-btn-gold build-fab-btn" aria-expanded="false" aria-label="Toggle Build Menu">
+                  <span id="build-fab-icon" aria-hidden="true">🔨</span>
+                  <span id="build-fab-label" data-i18n="hud.buildBtn">Build</span>
+                </button>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <!-- Dismissible Compact Tile / Scenario Brief Banner -->
+        <div id="tile-info-bar" class="tile-info-bar hidden" role="status">
+          <span id="tile-info-text"></span>
+          <button type="button" id="btn-tile-info-close" class="tile-info-close" aria-label="Dismiss">×</button>
+        </div>
+
+        <!-- 7. Guided-Mode Non-Intrusive Community Pulse Toast & Drawer -->
+        <div id="pulse-toast" class="pixel-panel pulse-toast hidden" role="status"></div>
+
+        <aside id="pulse-panel" class="pixel-panel hidden" aria-label="Community Pulse Advisor">
+          <div class="pulse-header">
+            <strong data-i18n="pulse.title">Community Pulse (Guided Advisor)</strong>
+            <button type="button" id="btn-close-pulse" class="pixel-btn">✕</button>
+          </div>
+          <ul id="pulse-list" class="pulse-list"></ul>
+        </aside>
+
+        <!-- 4. Two-Step Placement Ghost Bar -->
+        <div id="placement-confirm-bar" class="pixel-panel hidden" role="region" aria-label="Placement Confirmation">
+          <div class="confirm-info">
+            <div class="confirm-title-row">
+              <span id="confirm-building-name" class="confirm-name"></span>
+              <span id="confirm-mode-badge" class="pill pill-ok"></span>
+              <span id="confirm-discount-badge" class="pill pill-gold hidden" data-i18n="sandbox.ikhlasDiscountBadge">75% OFF</span>
+            </div>
+            <div id="confirm-cost-line" class="confirm-meta"></div>
+            <div id="confirm-radius-line" class="confirm-meta"></div>
+            <div id="confirm-warning-line" class="confirm-warning hidden"></div>
+          </div>
+          <div class="confirm-actions">
+            <button type="button" id="btn-confirm-rotate" class="pixel-btn touch-safe-btn" title="Rotate">↻ <span data-i18n="place.rotate">Rotate</span></button>
+            <button type="button" id="btn-confirm-place" class="pixel-btn pixel-btn-gold touch-safe-btn">✓ <span id="confirm-place-label" data-i18n="place.confirm">Build</span></button>
+            <button type="button" id="btn-confirm-cancel" class="pixel-btn pixel-btn-danger touch-safe-btn">✕ <span data-i18n="place.cancel">Cancel</span></button>
+          </div>
+        </div>
+
+        <!-- 5. Building Inspection & Upgrade Sheet -->
+        <aside id="inspect-sheet" class="pixel-panel inspect-sheet hidden" aria-label="Facility Inspection Sheet">
+          <div class="inspect-header">
+            <div class="inspect-title-wrap">
+              <canvas id="inspect-thumb" width="52" height="52" class="inspect-thumb pixel-art"></canvas>
+              <div>
+                <h3 id="inspect-name" class="inspect-name"></h3>
+                <div id="inspect-district" class="inspect-district"></div>
+                <span id="inspect-status-pill" class="pill pill-ok"></span>
+              </div>
+            </div>
+            <button type="button" id="btn-inspect-close" class="pixel-btn">✕</button>
+          </div>
+
+          <div class="inspect-grid">
+            <div class="inspect-box">
+              <div class="inspect-box-title" data-i18n="inspect.financials">Daily Financials</div>
+              <div id="inspect-financials" class="inspect-box-body"></div>
+            </div>
+            <div class="inspect-box">
+              <div class="inspect-box-title" data-i18n="inspect.statsTitle">Community Contribution</div>
+              <div id="inspect-stats" class="inspect-box-body"></div>
+            </div>
+          </div>
+
+          <div id="inspect-volume-section" class="inspect-vol-section hidden">
+            <span class="modal-label" data-i18n="inspect.speakerVolume">Speaker Volume</span>
+            <div id="inspect-volume-options" class="option-row"></div>
+          </div>
+
+          <div class="inspect-actions-row">
+            <button type="button" id="btn-inspect-rotate" class="pixel-btn">↻</button>
+            <button type="button" id="btn-inspect-pause" class="pixel-btn" data-i18n="inspect.pause">Pause Operations</button>
+            <button type="button" id="btn-inspect-demolish" class="pixel-btn pixel-btn-danger" data-i18n="inspect.demolish">Demolish</button>
+          </div>
+
+          <div class="inspect-upgrades-section">
+            <div class="modal-label" data-i18n="inspect.upgradesTitle">Facility Upgrades</div>
+            <div id="inspect-upgrades" class="inspect-upgrades-list"></div>
+          </div>
+        </aside>
+
+        <!-- Interactive Scenario 0 Tutorial Callout (Draggable, Collapsible, Strictly Zero Tasweer) -->
+        <aside id="tutorial-callout" class="pixel-panel tutorial-callout hidden" role="region" aria-live="polite" aria-label="Interactive Tutorial">
+          <div id="tutorial-drag-header" class="tutorial-header" title="Drag to move">
+            <span class="tutorial-badge-wrap">
+              <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><rect x="3" y="3" width="10" height="10" fill="none" stroke="#f4c553" stroke-width="1.6"/><rect x="3" y="3" width="10" height="10" transform="rotate(45 8 8)" fill="none" stroke="#f4c553" stroke-width="1.6"/></svg>
+              <span id="tutorial-step-pill" class="pill pill-gold">Step 1/6</span>
+            </span>
+            <div class="tutorial-header-btns">
+              <button type="button" id="btn-tutorial-collapse" class="pixel-btn tutorial-collapse-btn" aria-label="Collapse or Expand Tutorial" aria-expanded="true">▾</button>
+              <button type="button" id="btn-tutorial-skip" class="pixel-btn tutorial-skip-btn" data-i18n="tutorial.skipBtn">Skip</button>
+            </div>
+          </div>
+          <h4 id="tutorial-title" class="tutorial-title"></h4>
+          <div id="tutorial-collapsible-body" class="tutorial-collapsible-body">
+            <p id="tutorial-body" class="tutorial-body"></p>
+            <div id="tutorial-status" class="tutorial-status"></div>
+            <div class="tutorial-actions">
+              <button type="button" id="btn-tutorial-next" class="pixel-btn pixel-btn-gold" data-i18n="tutorial.nextBtn">Next →</button>
+            </div>
+          </div>
+        </aside>
+      </main>
+    </div>
+
+    <!-- Temporary Event Configuration Modal -->
+    <div id="event-config-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="event-modal-title">
+      <div class="modal-card pixel-panel modal-scroll">
+        <h2 id="event-modal-title" data-i18n="eventModal.title">Schedule Temporary Gathering</h2>
+        <p id="event-modal-name" class="modal-subtitle"></p>
+        <p id="event-modal-setup-note" class="modal-note" data-i18n="eventModal.setupNote"></p>
+        <p class="currency-demo" data-i18n="eventModal.revertNote"></p>
+
+        <div class="modal-section">
+          <label class="modal-label" data-i18n="eventModal.duration">Active Duration</label>
+          <div id="event-duration-options" class="option-row"></div>
+        </div>
+
+        <div id="event-volume-section" class="modal-section hidden">
+          <label class="modal-label" data-i18n="eventModal.speakerVolume">Speaker Volume</label>
+          <div id="event-volume-options" class="option-col"></div>
+        </div>
+
+        <div id="event-total-cost" class="currency-demo"></div>
+
+        <div class="modal-actions">
+          <button type="button" id="btn-event-cancel" class="pixel-btn" data-i18n="menu.cancel">Cancel</button>
+          <button type="button" id="btn-event-confirm" class="pixel-btn pixel-btn-gold" data-i18n="eventModal.startBuild">Confirm &amp; Erect Tent</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 6. Islami Bank (Qard al-Hasan) Modal -->
+    <div id="bank-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="bank-modal-title">
+      <div class="modal-card pixel-panel modal-scroll">
+        <h2 id="bank-modal-title" data-i18n="bank.title">Islami Bank — Qard al-Hasan</h2>
+        <div class="pill pill-ok" data-i18n="bank.halalBadge">100% Halal • 0% Riba • 0% Markup • 0 Late Fees</div>
+        <p id="bank-modal-desc" class="modal-note" data-i18n="bank.desc"></p>
+        <div id="bank-modal-body" class="modal-section"></div>
+        <div id="bank-modal-actions" class="modal-actions"></div>
+      </div>
+    </div>
+
+    <!-- Scenario Picker Modal -->
+    <div id="scenarios-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="scenarios-modal-title">
+      <div class="modal-card pixel-panel modal-wide modal-scroll">
+        <div class="modal-header-row">
+          <h2 id="scenarios-modal-title" data-i18n="scenario.selectTitle">Select Campaign Scenario</h2>
+          <button type="button" id="btn-scenarios-close" class="pixel-btn" data-i18n="menu.close">Close</button>
+        </div>
+        <div class="modal-section">
+          <label class="modal-label" data-i18n="menu.chooseDifficulty">Choose Difficulty Mode</label>
+          <div id="scenarios-difficulty-picker" class="option-row"></div>
+          <p id="scenarios-difficulty-desc" class="modal-note"></p>
+        </div>
+        <div id="scenarios-list" class="scenario-list"></div>
+      </div>
+    </div>
+
+    <!-- Victory Goals Checklist Modal -->
+    <div id="goals-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="goals-modal-title">
+      <div class="modal-card pixel-panel modal-scroll">
+        <div class="modal-header-row">
+          <h2 id="goals-modal-title" data-i18n="scenario.goalsModalTitle">Scenario Objectives &amp; Progress</h2>
+          <button type="button" id="btn-goals-close" class="pixel-btn" data-i18n="menu.close">Close</button>
+        </div>
+        <p id="goals-scenario-brief" class="modal-note"></p>
+        <div id="goals-milestones-section" class="modal-section">
+          <div class="modal-label" data-i18n="scenario.milestonesHeading">Victory Milestones</div>
+          <ul id="goals-list" class="goals-list"></ul>
+        </div>
+        <div id="goals-standards-section" class="modal-section hidden">
+          <div class="modal-label" data-i18n="scenario.standardsHeading">Maintained Standards</div>
+          <ul id="goals-standards-list" class="goals-list"></ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- Principles & How-to-Play Guide Modal -->
+    <div id="guide-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="guide-modal-title">
+      <div class="modal-card pixel-panel modal-wide modal-scroll">
+        <div class="modal-header-row">
+          <h2 id="guide-modal-title" data-i18n="guide.title">Core Principles &amp; How to Play</h2>
+          <button type="button" id="btn-guide-close" class="pixel-btn" data-i18n="menu.close">Close</button>
+        </div>
+        <div class="guide-grid">
+          <div class="guide-item"><strong data-i18n="guide.p1Title"></strong><p data-i18n="guide.p1Body"></p></div>
+          <div class="guide-item"><strong data-i18n="guide.p2Title"></strong><p data-i18n="guide.p2Body"></p></div>
+          <div class="guide-item"><strong data-i18n="guide.p3Title"></strong><p data-i18n="guide.p3Body"></p></div>
+          <div class="guide-item"><strong data-i18n="guide.p4Title"></strong><p data-i18n="guide.p4Body"></p></div>
+          <div class="guide-item"><strong data-i18n="guide.modesTitle"></strong><p data-i18n="guide.modesBody"></p></div>
+        </div>
+        <div id="guide-apk-wrap" class="modal-actions">
+          <a id="guide-download-apk" class="apk-download-link" href="./downloads/islamic-dawah-tycoon.apk" download="islamic-dawah-tycoon.apk">
+            <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M7 2 H9 V8 H12 L8 12 L4 8 H7 Z" fill="currentColor"/><rect x="3" y="13" width="10" height="2" fill="currentColor"/></svg>
+            <span data-i18n="menu.downloadApk">Download Android APK (v2.4.0)</span>
+          </a>
+        </div>
+      </div>
+    </div>
+
+    <!-- 6. Settings & Pause Modal -->
+    <div id="settings-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="settings-modal-title">
+      <div class="modal-card pixel-panel modal-wide modal-scroll">
+        <div class="modal-header-row">
+          <h2 id="settings-modal-title" data-i18n="settings.title">Game Settings</h2>
+          <button type="button" id="btn-settings-close" class="pixel-btn" data-i18n="pause.resume">Resume</button>
+        </div>
+
+        <div class="modal-section">
+          <label class="modal-label" data-i18n="settings.language">Language &amp; Currency</label>
+          <div class="option-row">
+            <button type="button" class="pixel-btn settings-lang-btn" data-set-lang="en" data-i18n="settings.languageEn">English ($ USD)</button>
+            <button type="button" class="pixel-btn settings-lang-btn" data-set-lang="bn" data-i18n="settings.languageBn">বাংলা (৳ BDT)</button>
+          </div>
+        </div>
+
+        <div class="modal-section">
+          <label class="modal-label" data-i18n="settings.controls">Control Mode</label>
+          <div class="option-row">
+            <button type="button" class="pixel-btn settings-ctrl-btn" data-set-ctrl="auto" data-i18n="settings.controls.auto">Auto (Touch + Mouse)</button>
+            <button type="button" class="pixel-btn settings-ctrl-btn" data-set-ctrl="touch" data-i18n="settings.controls.touch">Touch Controls Only</button>
+            <button type="button" class="pixel-btn settings-ctrl-btn" data-set-ctrl="mouse" data-i18n="settings.controls.mouse">Mouse Controls Only</button>
+          </div>
+        </div>
+
+        <div class="modal-section">
+          <label class="modal-label" data-i18n="settings.difficulty">Difficulty Mode</label>
+          <div class="option-row">
+            <button type="button" class="pixel-btn settings-diff-btn" data-set-diff="guided" data-i18n="settings.difficulty.guided">Guided Mode</button>
+            <button type="button" class="pixel-btn settings-diff-btn" data-set-diff="classic" data-i18n="settings.difficulty.classic">Classic Mode</button>
+          </div>
+        </div>
+
+        <div class="modal-section">
+          <label class="modal-label" data-i18n="settings.resolution">Graphics Resolution</label>
+          <div class="option-row">
+            <button type="button" class="pixel-btn settings-res-btn" data-set-res="hd" data-i18n="settings.resolution.hd">Crisp HD Pixel (2×)</button>
+            <button type="button" class="pixel-btn settings-res-btn" data-set-res="retro" data-i18n="settings.resolution.retro">Classic Retro (1×)</button>
+          </div>
+        </div>
+
+        <div class="modal-section">
+          <label class="modal-label" data-i18n="settings.audioWeatherTitle">Sound (Non-Musical Foley) &amp; Weather</label>
+          <div class="option-row">
+            <button type="button" id="btn-settings-sfx" class="pixel-btn" data-i18n="settings.sfxOn">Tactile UI &amp; Building SFX: On</button>
+            <button type="button" id="btn-settings-rain" class="pixel-btn" data-i18n="settings.rainOn">Ambient Rain Sound: On</button>
+            <button type="button" id="btn-settings-weather" class="pixel-btn" data-i18n="settings.weatherOn">Weather Visuals: On</button>
+          </div>
+          <div class="settings-slider-row">
+            <label for="input-settings-sfx-vol" class="settings-slider-label" data-i18n="settings.sfxVolume">SFX Volume</label>
+            <input id="input-settings-sfx-vol" class="pixel-range" type="range" min="0" max="100" step="5" value="70">
+            <span id="label-settings-sfx-vol" class="settings-slider-val">70%</span>
+          </div>
+        </div>
+
+        <div class="modal-section">
+          <label class="modal-label" data-i18n="settings.haptics">Touch Haptics</label>
+          <div class="option-row">
+            <button type="button" id="btn-settings-haptics" class="pixel-btn" data-i18n="settings.hapticsOn">Touch Haptics: On</button>
+            <button type="button" id="btn-menu-credits" class="pixel-btn" data-i18n="menu.credits">Credits &amp; Transparency</button>
+          </div>
+        </div>
+
+        <div id="settings-overlays-section" class="modal-section">
+          <label class="modal-label" data-i18n="settings.overlaysTitle">Map Overlays</label>
+          <div class="option-row">
+            <button type="button" id="btn-settings-grid" class="pixel-btn" data-i18n="settings.gridLines">Show Tile Grid Lines</button>
+            <button type="button" id="btn-settings-districts" class="pixel-btn" data-i18n="settings.districtOverlay">Show District &amp; Lease Overlay</button>
+            <button type="button" id="btn-menu-reset-camera" class="pixel-btn" data-i18n="settings.resetCamera">Reset Camera</button>
+          </div>
+        </div>
+
+        <div id="settings-campaign-section" class="modal-section">
+          <label class="modal-label" data-i18n="settings.saveCampaignTitle">Save &amp; Campaign</label>
+          <div class="option-row">
+            <button type="button" id="btn-menu-save-now" class="pixel-btn pixel-btn-gold" data-i18n="pause.saveNow">Save Progress Now</button>
+            <button type="button" id="btn-menu-return-editor" class="pixel-btn pixel-btn-gold hidden" data-i18n="editor.returnToEditor">✎ Return to Scenario Editor</button>
+            <button type="button" id="btn-menu-quick-rules" class="pixel-btn" data-i18n="menu.quickRules">Quick Rules Reference</button>
+            <button type="button" id="btn-menu-open-scenarios" class="pixel-btn" data-i18n="menu.campaign">Campaign Scenarios</button>
+            <button type="button" id="btn-menu-restart" class="pixel-btn" data-i18n="pause.restart">Restart Scenario</button>
+            <button type="button" id="btn-menu-quit" class="pixel-btn" data-i18n="pause.quitMenu">Quit to Main Menu</button>
+          </div>
+          <div id="menu-save-toast" class="currency-demo hidden"></div>
+        </div>
+
+        <div class="modal-section">
+          <label class="modal-label" data-i18n="settings.advancedTitle">Advanced &amp; Testing</label>
+          <div class="option-col">
+            <button type="button" id="btn-dev-unlock-toggle" class="pixel-btn" data-i18n="settings.devUnlock">Developer Test: Unlock All 10 Scenarios &amp; Endless</button>
+            <button type="button" id="btn-reset-all-saves" class="pixel-btn pixel-btn-danger" data-i18n="pause.resetAll">Reset All Save Data</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Transparent AI, Code & Open-Source Credits Modal (Fi Sabilillah — Strictly Anonymous & Zero Tasweer) -->
+    <div id="credits-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="credits-modal-title">
+      <div class="modal-card pixel-panel modal-wide modal-scroll">
+        <div class="modal-header-row">
+          <h2 id="credits-modal-title" data-i18n="credits.title">Credits &amp; Transparency</h2>
+          <button type="button" id="btn-credits-close" class="pixel-btn" data-i18n="menu.close">Close</button>
+        </div>
+        <div class="menu-version-tag" data-i18n="app.versionTag">v2.4.0 • Landscape Edition</div>
+
+        <div class="credits-divider" aria-hidden="true">
+          <span class="credits-line"></span>
+          <svg viewBox="0 0 16 16" width="14" height="14"><rect x="3" y="3" width="10" height="10" fill="none" stroke="#f4c553" stroke-width="1.5"/><rect x="3" y="3" width="10" height="10" transform="rotate(45 8 8)" fill="none" stroke="#f4c553" stroke-width="1.5"/></svg>
+          <span class="credits-line"></span>
+        </div>
+
+        <section class="credits-section">
+          <h3 data-i18n="credits.s1Title">1. Purpose &amp; Intention (Fi Sabilillah)</h3>
+          <p data-i18n="credits.s1Body"></p>
+        </section>
+
+        <div class="credits-divider" aria-hidden="true">
+          <span class="credits-line"></span>
+          <svg viewBox="0 0 16 16" width="12" height="12"><polygon points="8,1 10,6 15,8 10,10 8,15 6,10 1,8 6,6" fill="#24946c"/></svg>
+          <span class="credits-line"></span>
+        </div>
+
+        <section class="credits-section">
+          <h3 data-i18n="credits.s2Title">2. AI &amp; Procedural Code Generation Disclosure</h3>
+          <p data-i18n="credits.s2Body"></p>
+        </section>
+
+        <div class="credits-divider" aria-hidden="true">
+          <span class="credits-line"></span>
+          <svg viewBox="0 0 16 16" width="12" height="12"><polygon points="8,1 10,6 15,8 10,10 8,15 6,10 1,8 6,6" fill="#24946c"/></svg>
+          <span class="credits-line"></span>
+        </div>
+
+        <section class="credits-section">
+          <h3 data-i18n="credits.s3Title">3. Open-Source &amp; Technical Tools Attribution</h3>
+          <ul class="credits-list">
+            <li data-i18n="credits.s3Item1"></li>
+            <li data-i18n="credits.s3Item2"></li>
+            <li data-i18n="credits.s3Item3"></li>
+            <li data-i18n="credits.s3Item4"></li>
+            <li data-i18n="credits.s3Item5"></li>
+            <li data-i18n="credits.s3Item6"></li>
+          </ul>
+        </section>
+      </div>
+    </div>
+
+    <!-- Victory / Failure Outcome Modal -->
+    <div id="outcome-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="outcome-modal-title">
+      <div class="modal-card pixel-panel modal-scroll">
+        <h2 id="outcome-modal-title"></h2>
+        <p id="outcome-modal-desc" class="modal-note"></p>
+        <div id="outcome-advice-box" class="currency-demo hidden"></div>
+        <div id="outcome-modal-actions" class="modal-actions"></div>
+      </div>
+    </div>
+
+    <!-- Landscape 4-Tab Custom Scenario Editor Overlay (renders over live isometric canvas) -->
+    <section id="editor-shell" class="editor-shell hidden" aria-label="Custom Scenario Builder">
+      <div class="editor-topbar pixel-panel">
+        <div class="editor-topbar-left">
+          <button type="button" id="btn-editor-exit" class="pixel-btn">✕ <span data-i18n="editor.exit">Exit</span></button>
+          <button type="button" id="btn-editor-mode" class="pixel-btn is-active" data-i18n="editor.modePaint">Paint</button>
+          <button type="button" id="btn-editor-districts" class="pixel-btn" data-i18n="editor.zonesToggle">Zones</button>
+          <button type="button" id="btn-editor-pan" class="pixel-btn">✋ <span data-i18n="editor.modePan">Pan</span></button>
+          <button type="button" id="btn-editor-undo" class="pixel-btn" data-i18n="editor.undo">↶ Undo</button>
+        </div>
+        <span id="editor-status-bar" class="editor-status-bar"></span>
+        <div class="editor-topbar-right">
+          <button type="button" id="btn-editor-save" class="pixel-btn" data-i18n="editor.save">Save</button>
+          <button type="button" id="btn-editor-export" class="pixel-btn" data-i18n="editor.export">Export</button>
+          <button type="button" id="btn-editor-test" class="pixel-btn pixel-btn-gold" data-i18n="editor.testPlay">▶ Test Play</button>
+        </div>
+      </div>
+
+      <aside id="editor-dock" class="editor-dock pixel-panel">
+        <div class="editor-dock-header">
+          <div class="editor-tabs" role="tablist">
+            <button type="button" class="pixel-btn editor-tab-btn is-active" data-ed-tab="map" data-i18n="editor.tab.map">Map</button>
+            <button type="button" class="pixel-btn editor-tab-btn" data-ed-tab="setup" data-i18n="editor.tab.setup">Setup</button>
+            <button type="button" class="pixel-btn editor-tab-btn" data-ed-tab="goals" data-i18n="editor.tab.goals">Goals</button>
+            <button type="button" class="pixel-btn editor-tab-btn" data-ed-tab="logic" data-i18n="editor.tab.logic">Logic</button>
+          </div>
+          <button type="button" id="btn-editor-collapse" class="pixel-btn editor-collapse-btn" aria-label="Toggle Panel">▸</button>
+        </div>
+        <div id="editor-panel-body" class="editor-panel-body"></div>
+      </aside>
+    </section>
+
+    <!-- Custom Scenarios Hub Modal -->
+    <div id="custom-hub-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="custom-hub-title">
+      <div class="modal-card pixel-panel modal-wide modal-scroll">
+        <div class="modal-header-row">
+          <h2 id="custom-hub-title" data-i18n="hub.title">Custom Scenarios &amp; Builder</h2>
+          <button type="button" id="btn-hub-close" class="pixel-btn" data-i18n="menu.close">Close</button>
+        </div>
+        <div class="option-row">
+          <button type="button" id="btn-hub-create" class="pixel-btn pixel-btn-gold" data-i18n="hub.createNew">+ Create New Scenario</button>
+          <button type="button" id="btn-hub-import" class="pixel-btn pixel-btn-emerald" data-i18n="hub.importBtn">Import (.json / Share Code)</button>
+        </div>
+        <div class="modal-label" data-i18n="hub.savedListTitle">My Saved &amp; Imported Scenarios</div>
+        <div id="custom-hub-list" class="scenario-list"></div>
+      </div>
+    </div>
+
+    <!-- Import Scenario Modal (.dawah.json File + DAWAH1: Share Code) -->
+    <div id="import-scenario-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="import-modal-title">
+      <div class="modal-card pixel-panel modal-wide modal-scroll">
+        <div class="modal-header-row">
+          <h2 id="import-modal-title" data-i18n="io.importTitle">Import Scenario</h2>
+          <button type="button" id="btn-import-close" class="pixel-btn" data-i18n="menu.close">Close</button>
+        </div>
+        <div class="modal-section">
+          <label class="modal-label" data-i18n="io.importFileLabel">Option 1: Choose .dawah.json / .json File</label>
+          <input type="file" id="input-import-file" accept=".json,application/json,text/plain,*/*" class="hidden">
+          <div class="option-row">
+            <button type="button" id="btn-import-choose-file" class="pixel-btn pixel-btn-emerald" data-i18n="io.chooseFileBtn">Choose .dawah.json File</button>
+            <span id="import-chosen-filename" class="ed-inline-lbl"></span>
+          </div>
+        </div>
+        <div class="modal-section">
+          <label class="modal-label" for="input-import-code" data-i18n="io.importCodeLabel">Option 2: Paste Share Code (DAWAH1:...)</label>
+          <textarea id="input-import-code" rows="4" class="ed-input io-textarea" placeholder="DAWAH1:..."></textarea>
+        </div>
+        <div id="import-preview-box" class="currency-demo hidden"></div>
+        <div id="import-error-box" class="io-error hidden"></div>
+        <div class="modal-actions">
+          <button type="button" id="btn-import-validate" class="pixel-btn" data-i18n="io.validateBtn">Validate &amp; Preview</button>
+          <button type="button" id="btn-import-confirm" class="pixel-btn pixel-btn-gold" disabled data-i18n="io.confirmImport">Import Scenario</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Export / Share Scenario Modal -->
+    <div id="export-scenario-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="export-modal-title">
+      <div class="modal-card pixel-panel modal-wide modal-scroll">
+        <div class="modal-header-row">
+          <h2 id="export-modal-title" data-i18n="io.exportTitle">Export &amp; Share Scenario</h2>
+          <button type="button" id="btn-export-close" class="pixel-btn" data-i18n="menu.close">Close</button>
+        </div>
+        <div id="export-scenario-summary" class="currency-demo"></div>
+        <div class="option-row">
+          <button type="button" id="btn-export-download" class="pixel-btn pixel-btn-emerald" data-i18n="io.downloadFile">Download .dawah.json</button>
+          <button type="button" id="btn-export-share" class="pixel-btn" data-i18n="io.shareFile">Share File</button>
+          <button type="button" id="btn-export-copy" class="pixel-btn pixel-btn-gold" data-i18n="io.copyCode">Copy Share Code</button>
+        </div>
+        <textarea id="output-share-code" rows="4" readonly class="ed-input io-textarea"></textarea>
+        <div id="export-toast" class="currency-demo hidden"></div>
+      </div>
+    </div>
+
+    <!-- First-Launch Tutorial Welcome Modal -->
+    <div id="tutorial-welcome-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="tutorial-welcome-title">
+      <div class="modal-card pixel-panel modal-scroll">
+        <div class="modal-header-row">
+          <h2 id="tutorial-welcome-title" data-i18n="tutorial.welcomeTitle">Welcome — First Steps of Khidmah</h2>
+        </div>
+        <p class="modal-note" data-i18n="tutorial.welcomeDesc">New to Islamic Community &amp; Dawah Tycoon? Play our quick 6-step interactive walkthrough on a cozy mofussil town map to learn service, leasing, Waqf, and ethics.</p>
+        <div class="modal-actions">
+          <button type="button" id="btn-welcome-menu" class="pixel-btn" data-i18n="tutorial.welcomeMenu">Main Menu</button>
+          <button type="button" id="btn-welcome-skip-s1" class="pixel-btn" data-i18n="tutorial.skipToS1">Skip to Scenario 1</button>
+          <button type="button" id="btn-welcome-start-tut" class="pixel-btn pixel-btn-gold" data-i18n="tutorial.startBtn">Start Tutorial (Scenario 0)</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Portrait Orientation Blocker Overlay (Strictly Zero Tasweer) -->
+    <div id="portrait-blocker" class="portrait-blocker hidden" role="dialog" aria-modal="true" aria-labelledby="portrait-blocker-title">
+      <div class="portrait-blocker-card pixel-panel">
+        <svg class="rotate-phone-svg" viewBox="0 0 64 64" width="68" height="68" aria-hidden="true">
+          <rect x="20" y="10" width="24" height="44" rx="3" fill="#0b3b2c" stroke="#f4c553" stroke-width="2.5"/>
+          <rect x="24" y="16" width="16" height="28" fill="#156247"/>
+          <circle cx="32" cy="49" r="2" fill="#f4c553"/>
+          <path d="M52 24 A22 22 0 0 0 40 12" fill="none" stroke="#f4c553" stroke-width="2.5"/>
+          <polygon points="55,22 49,22 52,29" fill="#f4c553"/>
+        </svg>
+        <h2 id="portrait-blocker-title" data-i18n="orientation.title">Please Rotate Your Device to Landscape</h2>
+        <p class="modal-note" data-i18n="orientation.desc">This city-builder is designed for wide landscape view.</p>
+      </div>
+    </div>
+
+    <!-- Loading Overlay -->
+    <div id="loading-overlay" role="status" aria-live="polite">
+      <div class="loading-card pixel-panel">
+        <svg class="loading-emblem" viewBox="0 0 48 48" width="56" height="56" aria-hidden="true">
+          <rect x="4" y="4" width="40" height="40" fill="#156247" stroke="#f4c553" stroke-width="2" />
+          <polygon points="24,8 28,16 37,16 30,21 32,30 24,25 16,30 18,21 11,16 20,16" fill="none" stroke="#f4c553" stroke-width="1.5" />
+          <path d="M16 38 L16 26 Q24 18 32 26 L32 38 Z" fill="#f2e4c9" />
+          <path d="M21 38 L21 30 Q24 27 27 30 L27 38 Z" fill="#0b3b2c" />
+        </svg>
+        <h2 data-i18n="app.title">Islamic Community &amp; Dawah Tycoon</h2>
+        <p class="loading-sub" data-i18n="app.subtitle">16-Bit Halal Community &amp; Waqf Strategy</p>
+
+        <div class="loading-bar-track">
+          <div id="loading-bar-fill"></div>
+        </div>
+        <div class="loading-meta">
+          <span id="loading-status" data-i18n="app.loading">Loading 71 sprite strips...</span>
+          <span id="loading-percent">0%</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="./vendor/pixi.min.js"></script>
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,1957 @@
+{
+  "version": "2.3.0",
+  "spriteCount": 71,
+  "resolutions": {
+    "hd": {
+      "dir": "sprites_hd",
+      "scale": 2,
+      "tileWidth": 128,
+      "tileHeight": 64
+    },
+    "retro": {
+      "dir": "sprites_retro",
+      "scale": 1,
+      "tileWidth": 64,
+      "tileHeight": 32
+    }
+  },
+  "sprites": {
+    "musalla": {
+      "file": "musalla_strip.png",
+      "role": "player",
+      "footprint": "1x1",
+      "groundFlush": false,
+      "frames": 4,
+      "frameStates": [
+        "construction",
+        "day",
+        "night",
+        "busy"
+      ],
+      "busyMode": "jumuah_ramadan",
+      "anchor": "bottom-center",
+      "hd": {
+        "frameWidth": 128,
+        "frameHeight": 192,
+        "stripWidth": 512,
+        "stripHeight": 192
+      },
+      "retro": {
+        "frameWidth": 64,
+        "frameHeight": 96,
+        "stripWidth": 256,
+        "stripHeight": 96
+      }
+    },
+    "neighborhood_masjid": {
+      "file": "neighborhood_masjid_strip.png",
+      "role": "player",
+      "footprint": "2x2",
+      "groundFlush": false,
+      "frames": 4,
+      "frameStates": [
+        "construction",
+        "day",
+        "night",
+        "busy"
+      ],
+      "busyMode": "jumuah_ramadan",
+      "anchor": "bottom-center",
+      "hd": {
+        "frameWidth": 256,
+        "frameHeight": 352,
+        "stripWidth": 1024,
+        "stripHeight": 352
+      },
+      "retro": {
+        "frameWidth": 128,
+        "frameHeight": 176,
+        "stripWidth": 512,
+        "stripHeight": 176
+      }
+    },
+    "grand_masjid": {
+      "file": "grand_masjid_strip.png",
+      "role": "player",
+      "footprint": "3x3",
+      "groundFlush": false,
+      "frames": 4,
+      "frameStates": [
+        "construction",
+        "day",
+        "night",
+        "busy"
+      ],
+      "busyMode": "jumuah_ramadan",
+      "anchor": "bottom-center",
+      "hd": {
+        "frameWidth": 384,
+        "frameHeight": 512,
+        "stripWidth": 1536,
+        "stripHeight": 512
+      },
+      "retro": {
+        "frameWidth": 192,
+        "frameHeight": 256,
+        "stripWidth": 768,
+        "stripHeight": 256
+      }
+    },
+    "maktab": {
+      "file": "maktab_strip.png",
+      "role": "player",
+      "footprint": "1x1",
+      "groundFlush": false,
+      "frames": 4,
+      "frameStates": [
+        "construction",
+        "day",
+        "night",
+        "busy"
+      ],
+      "busyMode": "never",
+      "anchor": "bottom-center",
+      "hd": {
+        "frameWidth": 128,
+        "frameHeight": 192,
+        "stripWidth": 512,
+        "stripHeight": 192
+      },
+      "retro": {
+        "frameWidth": 64,
+        "frameHeight": 96,
+        "stripWidth": 256,
+        "stripHeight": 96
+      }
+    },
+    "library_annex": {
+      "file": "library_annex_strip.png",
+      "role": "player",
+      "footprint": "1x1",
+      "groundFlush": false,
+      "frames": 4,
+      "frameStates": [
+        "construction",
+        "day",
+        "night",
+        "busy"
+      ],
+      "busyMode": "never",
+      "anchor": "bottom-center",
+      "hd": {
+        "frameWidth": 128,
+        "frameHeight": 192,
+        "stripWidth": 512,
+        "stripHeight": 192
+      },
+      "retro": {
+        "frameWidth": 64,
+        "frameHeight": 96,
+        "stripWidth": 256,
+        "stripHeight": 96
+      }
+    },
+    "food_tent": {
+      "file": "food_tent_strip.png",
+      "role": "player",
+      "footprint": "1x1",
+      "groundFlush": false,
+      "frames": 4,
+      "frameStates": [
+        "construction",
+        "day",
+        "night",
+        "busy"
+      ],
+      "busyMode": "jumuah_ramadan",
+      "anchor": "bottom-center",
+      "hd": {
+        "frameWidth": 128,
+        "frameHeight": 192,
+        "stripWidth": 512,
+        "stripHeight": 192
+      },
+      "retro": {
+        "frameWidth": 64,
+        "frameHeight": 96,
+        "stripWidth": 256,
+        "stripHeight": 96
+      }
+    },
+    "medical_outpost": {
+      "file": "medical_outpost_strip.png",
+      "role": "player",
+      "footprint": "1x1",
+      "groundFlush": false,
+      "frames": 4,
+      "frameStates": [
+        "construction",
+        "day",
+        "night",
+        "busy"
+      ],
+      "busyMode": "never",
+      "anchor": "bottom-center",
+      "hd": {
+        "frameWidth": 128,
+        "frameHeight": 192,
+        "stripWidth": 512,
+        "stripHeight": 192
+      },
+      "retro": {
+        "frameWidth": 64,
+        "frameHeight": 96,
+        "stripWidth": 256,
+        "stripHeight": 96
+      }
+    },
+    "water_station": {
+      "file": "water_station_strip.png",
+      "role": "player",
+      "footprint": "1x1",
+      "groundFlush": false,
+      "frames": 4,
+      "frameStates": [
+        "construction",
+        "day",
+        "night",
+        "busy"
+      ],
+      "busyMode": "never",
+      "anchor": "bottom-center",
+      "hd": {
+        "frameWidth": 128,
+        "frameHeight": 192,
+        "stripWidth": 512,
+        "stripHeight": 192
+      },
+      "retro": {
+        "frameWidth": 64,
+        "frameHeight": 96,
+        "stripWidth": 256,
+        "stripHeight": 96
+      }
+    },
+    "relief_depot": {
+      "file": "relief_depot_strip.png",
+      "role": "player",
+      "footprint": "1x1",
+      "groundFlush": false,
+      "frames": 4,
+      "frameStates": [
+        "construction",
+        "day",
+        "night",
+        "busy"
+      ],
+      "busyMode": "never",
+      "anchor": "bottom-center",
+      "hd": {
+        "frameWidth": 128,
+        "frameHeight": 192,
+        "stripWidth": 512,
+        "stripHeight": 192
+      },
+      "retro": {
+        "frameWidth": 64,
+        "frameHeight": 96,
+        "stripWidth": 256,
+        "stripHeight": 96
+      }
+    },
+    "support_office": {
+      "file": "support_office_strip.png",
+      "role": "player",
+      "footprint": "1x1",
+      "groundFlush": false,
+      "frames": 4,
+      "frameStates": [
+        "construction",
+        "day",
+        "night",
+        "busy"
+      ],
+      "busyMode": "never",
+      "anchor": "bottom-center",
+      "hd": {
+        "frameWidth": 128,
+        "frameHeight": 192,
+        "stripWidth": 512,
+        "stripHeight": 192
+      },
+      "retro": {
+        "frameWidth": 64,
+        "frameHeight": 96,
+        "stripWidth": 256,
+        "stripHeight": 96
+      }
+    },
+    "dawah_stall": {
+      "file": "dawah_stall_strip.png",
+      "role": "player",
+      "footprint": "1x1",
+      "groundFlush": false,
+      "frames": 4,
+      "frameStates": [
+        "construction",
+        "day",
+        "night",
+        "busy"
+      ],
+      "busyMode": "never",
+      "anchor": "bottom-center",
+      "hd": {
+        "frameWidth": 128,
+        "frameHeight": 192,
+        "stripWidth": 512,
+        "stripHeight": 192
+      },
+      "retro": {
+        "frameWidth": 64,
+        "frameHeight": 96,
+        "stripWidth": 256,
+        "stripHeight": 96
+      }
+    },
+    "inquiry_desk": {
+      "file": "inquiry_desk_strip.png",
+      "role": "player",
+      "footprint": "1x1",
+      "groundFlush": false,
+      "frames": 4,
+      "frameStates": [
+        "construction",
+        "day",
+        "night",
+        "busy"
+      ],
+      "busyMode": "never",
+      "anchor": "bottom-center",
+      "hd": {
+        "frameWidth": 128,
+        "frameHeight": 192,
+        "stripWidth": 512,
+        "stripHeight": 192
+      },
+      "retro": {
+        "frameWidth": 64,
+        "frameHeight": 96,
+        "stripWidth": 256,
+        "stripHeight": 96
+      }
+    },
+    "new_muslim_hub": {
+      "file": "new_muslim_hub_strip.png",
+      "role": "player",
+      "footprint": "2x2",
+      "groundFlush": false,
+      "frames": 4,
+      "frameStates": [
+        "construction",
+        "day",
+        "night",
+        "busy"
+      ],
+      "busyMode": "never",
+      "anchor": "bottom-center",
+      "hd": {
+        "frameWidth": 256,
+        "frameHeight": 352,
+        "stripWidth": 1024,
+        "stripHeight": 352
+      },
+      "retro": {
+        "frameWidth": 128,
+        "frameHeight": 176,
+        "stripWidth": 512,
+        "stripHeight": 176
+      }
+    },
+    "print_room": {
+      "file": "print_room_strip.png",
+      "role": "player",
+      "footprint": "1x1",
+      "groundFlush": false,
+      "frames": 4,
+      "frameStates": [
+        "construction",
+        "day",
+        "night",
+        "busy"
+      ],
+      "busyMode": "never",
+      "anchor": "bottom-center",
+      "hd": {
+        "frameWidth": 128,
+        "frameHeight": 192,
+        "stripWidth": 512,
+        "stripHeight": 192
+      },
+      "retro": {
+        "frameWidth": 64,
+        "frameHeight": 96,
+        "stripWidth": 256,
+        "stripHeight": 96
+      }
+    },
+    "mahfil_stage": {
+      "file": "mahfil_stage_strip.png",
+      "role": "player",
+      "footprint": "2x2",
+      "groundFlush": false,
+      "frames": 4,
+      "frameStates": [
+        "construction",
+        "day",
+        "night",
+        "busy"
+      ],
+      "busyMode": "never",
+      "anchor": "bottom-center",
+      "hd": {
+        "frameWidth": 256,
+        "frameHeight": 352,
+        "stripWidth": 1024,
+        "stripHeight": 352
+      },
+      "retro": {
+        "frameWidth": 128,
+        "frameHeight": 176,
+        "stripWidth": 512,
+        "stripHeight": 176
+      }
+    },
+    "iftar_pavilion": {
+      "file": "iftar_pavilion_strip.png",
+      "role": "player",
+      "footprint": "2x2",
+      "groundFlush": false,
+      "frames": 4,
+      "frameStates": [
+        "construction",
+        "day",
+        "night",
+        "busy"
+      ],
+      "busyMode": "ramadan",
+      "anchor": "bottom-center",
+      "hd": {
+        "frameWidth": 256,
+        "frameHeight": 352,
+        "stripWidth": 1024,
+        "stripHeight": 352
+      },
+      "retro": {
+        "frameWidth": 128,
+        "frameHeight": 176,
+        "stripWidth": 512,
+        "stripHeight": 176
+      }
+    },
+    "workshop_hall": {
+      "file": "workshop_hall_strip.png",
+      "role": "player",
+      "footprint": "2x2",
+      "groundFlush": false,
+      "frames": 4,
+      "frameStates": [
+        "construction",
+        "day",
+        "night",
+        "busy"
+      ],
+      "busyMode": "never",
+      "anchor": "bottom-center",
+      "hd": {
+        "frameWidth": 256,
+        "frameHeight": 352,
+        "stripWidth": 1024,
+        "stripHeight": 352
+      },
+      "retro": {
+        "frameWidth": 128,
+        "frameHeight": 176,
+        "stripWidth": 512,
+        "stripHeight": 176
+      }
+    },
+    "waqf_shop": {
+      "file": "waqf_shop_strip.png",
+      "role": "player",
+      "footprint": "1x1",
+      "groundFlush": false,
+      "frames": 4,
+      "frameStates": [
+        "construction",
+        "day",
+        "night",
+        "busy"
+      ],
+      "busyMode": "never",
+      "anchor": "bottom-center",
+      "hd": {
+        "frameWidth": 128,
+        "frameHeight": 192,
+        "stripWidth": 512,
+        "stripHeight": 192
+      },
+      "retro": {
+        "frameWidth": 64,
+        "frameHeight": 96,
+        "stripWidth": 256,
+        "stripHeight": 96
+      }
+    },
+    "waqf_apartment": {
+      "file": "waqf_apartment_strip.png",
+      "role": "player",
+      "footprint": "2x2",
+      "groundFlush": false,
+      "frames": 4,
+      "frameStates": [
+        "construction",
+        "day",
+        "night",
+        "busy"
+      ],
+      "busyMode": "never",
+      "anchor": "bottom-center",
+      "hd": {
+        "frameWidth": 256,
+        "frameHeight": 352,
+        "stripWidth": 1024,
+        "stripHeight": 352
+      },
+      "retro": {
+        "frameWidth": 128,
+        "frameHeight": 176,
+        "stripWidth": 512,
+        "stripHeight": 176
+      }
+    },
+    "waqf_bakery": {
+      "file": "waqf_bakery_strip.png",
+      "role": "player",
+      "footprint": "1x1",
+      "groundFlush": false,
+      "frames": 4,
+      "frameStates": [
+        "construction",
+        "day",
+        "night",
+        "busy"
+      ],
+      "busyMode": "ramadan",
+      "anchor": "bottom-center",
+      "hd": {
+        "frameWidth": 128,
+        "frameHeight": 192,
+        "stripWidth": 512,
+        "stripHeight": 192
+      },
+      "retro": {
+        "frameWidth": 64,
+        "frameHeight": 96,
+        "stripWidth": 256,
+        "stripHeight": 96
+      }
+    },
+    "vacant_lot": {
+      "file": "vacant_lot_strip.png",
+      "role": "lot",
+      "footprint": "1x1",
+      "groundFlush": true,
+      "frames": 4,
+      "frameStates": [
+        "construction",
+        "day",
+        "night",
+        "busy"
+      ],
+      "busyMode": "never",
+      "anchor": "bottom-center",
+      "hd": {
+        "frameWidth": 128,
+        "frameHeight": 192,
+        "stripWidth": 512,
+        "stripHeight": 192
+      },
+      "retro": {
+        "frameWidth": 64,
+        "frameHeight": 96,
+        "stripWidth": 256,
+        "stripHeight": 96
+      }
+    },
+    "construction_stage": {
+      "file": "construction_stage_strip.png",
+      "role": "lot",
+      "footprint": "1x1",
+      "groundFlush": false,
+      "frames": 4,
+      "frameStates": [
+        "construction",
+        "day",
+        "night",
+        "busy"
+      ],
+      "busyMode": "never",
+      "anchor": "bottom-center",
+      "hd": {
+        "frameWidth": 128,
+        "frameHeight": 192,
+        "stripWidth": 512,
+        "stripHeight": 192
+      },
+      "retro": {
+        "frameWidth": 64,
+        "frameHeight": 96,
+        "stripWidth": 256,
+        "stripHeight": 96
+      }
+    },
+    "city_apartment": {
+      "file": "city_apartment_strip.png",
+      "role": "city",
+      "footprint": "1x1",
+      "groundFlush": false,
+      "frames": 4,
+      "frameStates": [
+        "construction",
+        "day",
+        "night",
+        "busy"
+      ],
+      "busyMode": "never",
+      "anchor": "bottom-center",
+      "hd": {
+        "frameWidth": 128,
+        "frameHeight": 192,
+        "stripWidth": 512,
+        "stripHeight": 192
+      },
+      "retro": {
+        "frameWidth": 64,
+        "frameHeight": 96,
+        "stripWidth": 256,
+        "stripHeight": 96
+      }
+    },
+    "city_office": {
+      "file": "city_office_strip.png",
+      "role": "city",
+      "footprint": "1x1",
+      "groundFlush": false,
+      "frames": 4,
+      "frameStates": [
+        "construction",
+        "day",
+        "night",
+        "busy"
+      ],
+      "busyMode": "never",
+      "anchor": "bottom-center",
+      "hd": {
+        "frameWidth": 128,
+        "frameHeight": 192,
+        "stripWidth": 512,
+        "stripHeight": 192
+      },
+      "retro": {
+        "frameWidth": 64,
+        "frameHeight": 96,
+        "stripWidth": 256,
+        "stripHeight": 96
+      }
+    },
+    "city_shop": {
+      "file": "city_shop_strip.png",
+      "role": "city",
+      "footprint": "1x1",
+      "groundFlush": false,
+      "frames": 4,
+      "frameStates": [
+        "construction",
+        "day",
+        "night",
+        "busy"
+      ],
+      "busyMode": "never",
+      "anchor": "bottom-center",
+      "hd": {
+        "frameWidth": 128,
+        "frameHeight": 192,
+        "stripWidth": 512,
+        "stripHeight": 192
+      },
+      "retro": {
+        "frameWidth": 64,
+        "frameHeight": 96,
+        "stripWidth": 256,
+        "stripHeight": 96
+      }
+    },
+    "city_park": {
+      "file": "city_park_strip.png",
+      "role": "city",
+      "footprint": "1x1",
+      "groundFlush": true,
+      "frames": 4,
+      "frameStates": [
+        "construction",
+        "day",
+        "night",
+        "busy"
+      ],
+      "busyMode": "never",
+      "anchor": "bottom-center",
+      "hd": {
+        "frameWidth": 128,
+        "frameHeight": 192,
+        "stripWidth": 512,
+        "stripHeight": 192
+      },
+      "retro": {
+        "frameWidth": 64,
+        "frameHeight": 96,
+        "stripWidth": 256,
+        "stripHeight": 96
+      }
+    },
+    "bd_tong_stall": {
+      "file": "bd_tong_stall_strip.png",
+      "role": "city",
+      "footprint": "1x1",
+      "groundFlush": false,
+      "frames": 4,
+      "frameStates": [
+        "construction",
+        "day",
+        "night",
+        "busy"
+      ],
+      "busyMode": "never",
+      "anchor": "bottom-center",
+      "hd": {
+        "frameWidth": 128,
+        "frameHeight": 192,
+        "stripWidth": 512,
+        "stripHeight": 192
+      },
+      "retro": {
+        "frameWidth": 64,
+        "frameHeight": 96,
+        "stripWidth": 256,
+        "stripHeight": 96
+      }
+    },
+    "bd_mudir_dokan": {
+      "file": "bd_mudir_dokan_strip.png",
+      "role": "city",
+      "footprint": "1x1",
+      "groundFlush": false,
+      "frames": 4,
+      "frameStates": [
+        "construction",
+        "day",
+        "night",
+        "busy"
+      ],
+      "busyMode": "never",
+      "anchor": "bottom-center",
+      "hd": {
+        "frameWidth": 128,
+        "frameHeight": 192,
+        "stripWidth": 512,
+        "stripHeight": 192
+      },
+      "retro": {
+        "frameWidth": 64,
+        "frameHeight": 96,
+        "stripWidth": 256,
+        "stripHeight": 96
+      }
+    },
+    "bd_rickshaw_stand": {
+      "file": "bd_rickshaw_stand_strip.png",
+      "role": "city",
+      "footprint": "1x1",
+      "groundFlush": false,
+      "frames": 4,
+      "frameStates": [
+        "construction",
+        "day",
+        "night",
+        "busy"
+      ],
+      "busyMode": "never",
+      "anchor": "bottom-center",
+      "hd": {
+        "frameWidth": 128,
+        "frameHeight": 192,
+        "stripWidth": 512,
+        "stripHeight": 192
+      },
+      "retro": {
+        "frameWidth": 64,
+        "frameHeight": 96,
+        "stripWidth": 256,
+        "stripHeight": 96
+      }
+    },
+    "bd_tin_shed_house": {
+      "file": "bd_tin_shed_house_strip.png",
+      "role": "city",
+      "footprint": "1x1",
+      "groundFlush": false,
+      "frames": 4,
+      "frameStates": [
+        "construction",
+        "day",
+        "night",
+        "busy"
+      ],
+      "busyMode": "never",
+      "anchor": "bottom-center",
+      "hd": {
+        "frameWidth": 128,
+        "frameHeight": 192,
+        "stripWidth": 512,
+        "stripHeight": 192
+      },
+      "retro": {
+        "frameWidth": 64,
+        "frameHeight": 96,
+        "stripWidth": 256,
+        "stripHeight": 96
+      }
+    },
+    "bd_kacha_bazar": {
+      "file": "bd_kacha_bazar_strip.png",
+      "role": "city",
+      "footprint": "2x2",
+      "groundFlush": false,
+      "frames": 4,
+      "frameStates": [
+        "construction",
+        "day",
+        "night",
+        "busy"
+      ],
+      "busyMode": "never",
+      "anchor": "bottom-center",
+      "hd": {
+        "frameWidth": 256,
+        "frameHeight": 352,
+        "stripWidth": 1024,
+        "stripHeight": 352
+      },
+      "retro": {
+        "frameWidth": 128,
+        "frameHeight": 176,
+        "stripWidth": 512,
+        "stripHeight": 176
+      }
+    },
+    "bd_tailor_laundry": {
+      "file": "bd_tailor_laundry_strip.png",
+      "role": "city",
+      "footprint": "1x1",
+      "groundFlush": false,
+      "frames": 4,
+      "frameStates": [
+        "construction",
+        "day",
+        "night",
+        "busy"
+      ],
+      "busyMode": "never",
+      "anchor": "bottom-center",
+      "hd": {
+        "frameWidth": 128,
+        "frameHeight": 192,
+        "stripWidth": 512,
+        "stripHeight": 192
+      },
+      "retro": {
+        "frameWidth": 64,
+        "frameHeight": 96,
+        "stripWidth": 256,
+        "stripHeight": 96
+      }
+    },
+    "bd_pharmacy_corner": {
+      "file": "bd_pharmacy_corner_strip.png",
+      "role": "city",
+      "footprint": "1x1",
+      "groundFlush": false,
+      "frames": 4,
+      "frameStates": [
+        "construction",
+        "day",
+        "night",
+        "busy"
+      ],
+      "busyMode": "never",
+      "anchor": "bottom-center",
+      "hd": {
+        "frameWidth": 128,
+        "frameHeight": 192,
+        "stripWidth": 512,
+        "stripHeight": 192
+      },
+      "retro": {
+        "frameWidth": 64,
+        "frameHeight": 96,
+        "stripWidth": 256,
+        "stripHeight": 96
+      }
+    },
+    "bd_biryani_hotel": {
+      "file": "bd_biryani_hotel_strip.png",
+      "role": "city",
+      "footprint": "1x1",
+      "groundFlush": false,
+      "frames": 4,
+      "frameStates": [
+        "construction",
+        "day",
+        "night",
+        "busy"
+      ],
+      "busyMode": "never",
+      "anchor": "bottom-center",
+      "hd": {
+        "frameWidth": 128,
+        "frameHeight": 192,
+        "stripWidth": 512,
+        "stripHeight": 192
+      },
+      "retro": {
+        "frameWidth": 64,
+        "frameHeight": 96,
+        "stripWidth": 256,
+        "stripHeight": 96
+      }
+    },
+    "bd_pukur_ghat": {
+      "file": "bd_pukur_ghat_strip.png",
+      "role": "city",
+      "footprint": "2x2",
+      "groundFlush": true,
+      "frames": 4,
+      "frameStates": [
+        "construction",
+        "day",
+        "night",
+        "busy"
+      ],
+      "busyMode": "never",
+      "anchor": "bottom-center",
+      "hd": {
+        "frameWidth": 256,
+        "frameHeight": 352,
+        "stripWidth": 1024,
+        "stripHeight": 352
+      },
+      "retro": {
+        "frameWidth": 128,
+        "frameHeight": 176,
+        "stripWidth": 512,
+        "stripHeight": 176
+      }
+    },
+    "bd_botgach_chattar": {
+      "file": "bd_botgach_chattar_strip.png",
+      "role": "city",
+      "footprint": "1x1",
+      "groundFlush": true,
+      "frames": 4,
+      "frameStates": [
+        "construction",
+        "day",
+        "night",
+        "busy"
+      ],
+      "busyMode": "never",
+      "anchor": "bottom-center",
+      "hd": {
+        "frameWidth": 128,
+        "frameHeight": 192,
+        "stripWidth": 512,
+        "stripHeight": 192
+      },
+      "retro": {
+        "frameWidth": 64,
+        "frameHeight": 96,
+        "stripWidth": 256,
+        "stripHeight": 96
+      }
+    },
+    "city_house_suburban": {
+      "file": "city_house_suburban_strip.png",
+      "role": "city",
+      "footprint": "1x1",
+      "groundFlush": false,
+      "frames": 4,
+      "frameStates": [
+        "construction",
+        "day",
+        "night",
+        "busy"
+      ],
+      "busyMode": "never",
+      "anchor": "bottom-center",
+      "hd": {
+        "frameWidth": 128,
+        "frameHeight": 192,
+        "stripWidth": 512,
+        "stripHeight": 192
+      },
+      "retro": {
+        "frameWidth": 64,
+        "frameHeight": 96,
+        "stripWidth": 256,
+        "stripHeight": 96
+      }
+    },
+    "city_dhaka_flat": {
+      "file": "city_dhaka_flat_strip.png",
+      "role": "city",
+      "footprint": "1x1",
+      "groundFlush": false,
+      "frames": 4,
+      "frameStates": [
+        "construction",
+        "day",
+        "night",
+        "busy"
+      ],
+      "busyMode": "never",
+      "anchor": "bottom-center",
+      "hd": {
+        "frameWidth": 128,
+        "frameHeight": 192,
+        "stripWidth": 512,
+        "stripHeight": 192
+      },
+      "retro": {
+        "frameWidth": 64,
+        "frameHeight": 96,
+        "stripWidth": 256,
+        "stripHeight": 96
+      }
+    },
+    "city_old_town_bari": {
+      "file": "city_old_town_bari_strip.png",
+      "role": "city",
+      "footprint": "1x1",
+      "groundFlush": false,
+      "frames": 4,
+      "frameStates": [
+        "construction",
+        "day",
+        "night",
+        "busy"
+      ],
+      "busyMode": "never",
+      "anchor": "bottom-center",
+      "hd": {
+        "frameWidth": 128,
+        "frameHeight": 192,
+        "stripWidth": 512,
+        "stripHeight": 192
+      },
+      "retro": {
+        "frameWidth": 64,
+        "frameHeight": 96,
+        "stripWidth": 256,
+        "stripHeight": 96
+      }
+    },
+    "city_tenement_row": {
+      "file": "city_tenement_row_strip.png",
+      "role": "city",
+      "footprint": "1x1",
+      "groundFlush": false,
+      "frames": 4,
+      "frameStates": [
+        "construction",
+        "day",
+        "night",
+        "busy"
+      ],
+      "busyMode": "never",
+      "anchor": "bottom-center",
+      "hd": {
+        "frameWidth": 128,
+        "frameHeight": 192,
+        "stripWidth": 512,
+        "stripHeight": 192
+      },
+      "retro": {
+        "frameWidth": 64,
+        "frameHeight": 96,
+        "stripWidth": 256,
+        "stripHeight": 96
+      }
+    },
+    "city_duplex_villa": {
+      "file": "city_duplex_villa_strip.png",
+      "role": "city",
+      "footprint": "2x2",
+      "groundFlush": false,
+      "frames": 4,
+      "frameStates": [
+        "construction",
+        "day",
+        "night",
+        "busy"
+      ],
+      "busyMode": "never",
+      "anchor": "bottom-center",
+      "hd": {
+        "frameWidth": 256,
+        "frameHeight": 352,
+        "stripWidth": 1024,
+        "stripHeight": 352
+      },
+      "retro": {
+        "frameWidth": 128,
+        "frameHeight": 176,
+        "stripWidth": 512,
+        "stripHeight": 176
+      }
+    },
+    "city_student_mess": {
+      "file": "city_student_mess_strip.png",
+      "role": "city",
+      "footprint": "1x1",
+      "groundFlush": false,
+      "frames": 4,
+      "frameStates": [
+        "construction",
+        "day",
+        "night",
+        "busy"
+      ],
+      "busyMode": "never",
+      "anchor": "bottom-center",
+      "hd": {
+        "frameWidth": 128,
+        "frameHeight": 192,
+        "stripWidth": 512,
+        "stripHeight": 192
+      },
+      "retro": {
+        "frameWidth": 64,
+        "frameHeight": 96,
+        "stripWidth": 256,
+        "stripHeight": 96
+      }
+    },
+    "city_office_tall": {
+      "file": "city_office_tall_strip.png",
+      "role": "city",
+      "footprint": "1x1",
+      "groundFlush": false,
+      "frames": 4,
+      "frameStates": [
+        "construction",
+        "day",
+        "night",
+        "busy"
+      ],
+      "busyMode": "never",
+      "anchor": "bottom-center",
+      "hd": {
+        "frameWidth": 128,
+        "frameHeight": 192,
+        "stripWidth": 512,
+        "stripHeight": 192
+      },
+      "retro": {
+        "frameWidth": 64,
+        "frameHeight": 96,
+        "stripWidth": 256,
+        "stripHeight": 96
+      }
+    },
+    "city_shopping_arcade": {
+      "file": "city_shopping_arcade_strip.png",
+      "role": "city",
+      "footprint": "2x2",
+      "groundFlush": false,
+      "frames": 4,
+      "frameStates": [
+        "construction",
+        "day",
+        "night",
+        "busy"
+      ],
+      "busyMode": "never",
+      "anchor": "bottom-center",
+      "hd": {
+        "frameWidth": 256,
+        "frameHeight": 352,
+        "stripWidth": 1024,
+        "stripHeight": 352
+      },
+      "retro": {
+        "frameWidth": 128,
+        "frameHeight": 176,
+        "stripWidth": 512,
+        "stripHeight": 176
+      }
+    },
+    "city_university_hall": {
+      "file": "city_university_hall_strip.png",
+      "role": "city",
+      "footprint": "2x2",
+      "groundFlush": false,
+      "frames": 4,
+      "frameStates": [
+        "construction",
+        "day",
+        "night",
+        "busy"
+      ],
+      "busyMode": "never",
+      "anchor": "bottom-center",
+      "hd": {
+        "frameWidth": 256,
+        "frameHeight": 352,
+        "stripWidth": 1024,
+        "stripHeight": 352
+      },
+      "retro": {
+        "frameWidth": 128,
+        "frameHeight": 176,
+        "stripWidth": 512,
+        "stripHeight": 176
+      }
+    },
+    "city_bookstore_shop": {
+      "file": "city_bookstore_shop_strip.png",
+      "role": "city",
+      "footprint": "1x1",
+      "groundFlush": false,
+      "frames": 4,
+      "frameStates": [
+        "construction",
+        "day",
+        "night",
+        "busy"
+      ],
+      "busyMode": "never",
+      "anchor": "bottom-center",
+      "hd": {
+        "frameWidth": 128,
+        "frameHeight": 192,
+        "stripWidth": 512,
+        "stripHeight": 192
+      },
+      "retro": {
+        "frameWidth": 64,
+        "frameHeight": 96,
+        "stripWidth": 256,
+        "stripHeight": 96
+      }
+    },
+    "city_town_hall": {
+      "file": "city_town_hall_strip.png",
+      "role": "city",
+      "footprint": "2x2",
+      "groundFlush": false,
+      "frames": 4,
+      "frameStates": [
+        "construction",
+        "day",
+        "night",
+        "busy"
+      ],
+      "busyMode": "never",
+      "anchor": "bottom-center",
+      "hd": {
+        "frameWidth": 256,
+        "frameHeight": 352,
+        "stripWidth": 1024,
+        "stripHeight": 352
+      },
+      "retro": {
+        "frameWidth": 128,
+        "frameHeight": 176,
+        "stripWidth": 512,
+        "stripHeight": 176
+      }
+    },
+    "city_bus_stop": {
+      "file": "city_bus_stop_strip.png",
+      "role": "city",
+      "footprint": "1x1",
+      "groundFlush": false,
+      "frames": 4,
+      "frameStates": [
+        "construction",
+        "day",
+        "night",
+        "busy"
+      ],
+      "busyMode": "never",
+      "anchor": "bottom-center",
+      "hd": {
+        "frameWidth": 128,
+        "frameHeight": 192,
+        "stripWidth": 512,
+        "stripHeight": 192
+      },
+      "retro": {
+        "frameWidth": 64,
+        "frameHeight": 96,
+        "stripWidth": 256,
+        "stripHeight": 96
+      }
+    },
+    "city_parking_lot": {
+      "file": "city_parking_lot_strip.png",
+      "role": "city",
+      "footprint": "1x1",
+      "groundFlush": true,
+      "frames": 4,
+      "frameStates": [
+        "construction",
+        "day",
+        "night",
+        "busy"
+      ],
+      "busyMode": "never",
+      "anchor": "bottom-center",
+      "hd": {
+        "frameWidth": 128,
+        "frameHeight": 192,
+        "stripWidth": 512,
+        "stripHeight": 192
+      },
+      "retro": {
+        "frameWidth": 64,
+        "frameHeight": 96,
+        "stripWidth": 256,
+        "stripHeight": 96
+      }
+    },
+    "city_warehouse_godown": {
+      "file": "city_warehouse_godown_strip.png",
+      "role": "city",
+      "footprint": "2x2",
+      "groundFlush": false,
+      "frames": 4,
+      "frameStates": [
+        "construction",
+        "day",
+        "night",
+        "busy"
+      ],
+      "busyMode": "never",
+      "anchor": "bottom-center",
+      "hd": {
+        "frameWidth": 256,
+        "frameHeight": 352,
+        "stripWidth": 1024,
+        "stripHeight": 352
+      },
+      "retro": {
+        "frameWidth": 128,
+        "frameHeight": 176,
+        "stripWidth": 512,
+        "stripHeight": 176
+      }
+    },
+    "city_plaza_fountain": {
+      "file": "city_plaza_fountain_strip.png",
+      "role": "city",
+      "footprint": "1x1",
+      "groundFlush": true,
+      "frames": 4,
+      "frameStates": [
+        "construction",
+        "day",
+        "night",
+        "busy"
+      ],
+      "busyMode": "never",
+      "anchor": "bottom-center",
+      "hd": {
+        "frameWidth": 128,
+        "frameHeight": 192,
+        "stripWidth": 512,
+        "stripHeight": 192
+      },
+      "retro": {
+        "frameWidth": 64,
+        "frameHeight": 96,
+        "stripWidth": 256,
+        "stripHeight": 96
+      }
+    },
+    "city_tree_grove": {
+      "file": "city_tree_grove_strip.png",
+      "role": "city",
+      "footprint": "1x1",
+      "groundFlush": true,
+      "frames": 4,
+      "frameStates": [
+        "construction",
+        "day",
+        "night",
+        "busy"
+      ],
+      "busyMode": "never",
+      "anchor": "bottom-center",
+      "hd": {
+        "frameWidth": 128,
+        "frameHeight": 192,
+        "stripWidth": 512,
+        "stripHeight": 192
+      },
+      "retro": {
+        "frameWidth": 64,
+        "frameHeight": 96,
+        "stripWidth": 256,
+        "stripHeight": 96
+      }
+    },
+    "city_flower_garden": {
+      "file": "city_flower_garden_strip.png",
+      "role": "city",
+      "footprint": "1x1",
+      "groundFlush": true,
+      "frames": 4,
+      "frameStates": [
+        "construction",
+        "day",
+        "night",
+        "busy"
+      ],
+      "busyMode": "never",
+      "anchor": "bottom-center",
+      "hd": {
+        "frameWidth": 128,
+        "frameHeight": 192,
+        "stripWidth": 512,
+        "stripHeight": 192
+      },
+      "retro": {
+        "frameWidth": 64,
+        "frameHeight": 96,
+        "stripWidth": 256,
+        "stripHeight": 96
+      }
+    },
+    "city_water_tower": {
+      "file": "city_water_tower_strip.png",
+      "role": "city",
+      "footprint": "1x1",
+      "groundFlush": false,
+      "frames": 4,
+      "frameStates": [
+        "construction",
+        "day",
+        "night",
+        "busy"
+      ],
+      "busyMode": "never",
+      "anchor": "bottom-center",
+      "hd": {
+        "frameWidth": 128,
+        "frameHeight": 192,
+        "stripWidth": 512,
+        "stripHeight": 192
+      },
+      "retro": {
+        "frameWidth": 64,
+        "frameHeight": 96,
+        "stripWidth": 256,
+        "stripHeight": 96
+      }
+    },
+    "city_electric_substation": {
+      "file": "city_electric_substation_strip.png",
+      "role": "city",
+      "footprint": "1x1",
+      "groundFlush": false,
+      "frames": 4,
+      "frameStates": [
+        "construction",
+        "day",
+        "night",
+        "busy"
+      ],
+      "busyMode": "never",
+      "anchor": "bottom-center",
+      "hd": {
+        "frameWidth": 128,
+        "frameHeight": 192,
+        "stripWidth": 512,
+        "stripHeight": 192
+      },
+      "retro": {
+        "frameWidth": 64,
+        "frameHeight": 96,
+        "stripWidth": 256,
+        "stripHeight": 96
+      }
+    },
+    "city_waste_depot": {
+      "file": "city_waste_depot_strip.png",
+      "role": "city",
+      "footprint": "1x1",
+      "groundFlush": false,
+      "frames": 4,
+      "frameStates": [
+        "construction",
+        "day",
+        "night",
+        "busy"
+      ],
+      "busyMode": "never",
+      "anchor": "bottom-center",
+      "hd": {
+        "frameWidth": 128,
+        "frameHeight": 192,
+        "stripWidth": 512,
+        "stripHeight": 192
+      },
+      "retro": {
+        "frameWidth": 64,
+        "frameHeight": 96,
+        "stripWidth": 256,
+        "stripHeight": 96
+      }
+    },
+    "city_police_thana": {
+      "file": "city_police_thana_strip.png",
+      "role": "city",
+      "footprint": "1x1",
+      "groundFlush": false,
+      "frames": 4,
+      "frameStates": [
+        "construction",
+        "day",
+        "night",
+        "busy"
+      ],
+      "busyMode": "never",
+      "anchor": "bottom-center",
+      "hd": {
+        "frameWidth": 128,
+        "frameHeight": 192,
+        "stripWidth": 512,
+        "stripHeight": 192
+      },
+      "retro": {
+        "frameWidth": 64,
+        "frameHeight": 96,
+        "stripWidth": 256,
+        "stripHeight": 96
+      }
+    },
+    "city_community_center": {
+      "file": "city_community_center_strip.png",
+      "role": "city",
+      "footprint": "2x2",
+      "groundFlush": false,
+      "frames": 4,
+      "frameStates": [
+        "construction",
+        "day",
+        "night",
+        "busy"
+      ],
+      "busyMode": "never",
+      "anchor": "bottom-center",
+      "hd": {
+        "frameWidth": 256,
+        "frameHeight": 352,
+        "stripWidth": 1024,
+        "stripHeight": 352
+      },
+      "retro": {
+        "frameWidth": 128,
+        "frameHeight": 176,
+        "stripWidth": 512,
+        "stripHeight": 176
+      }
+    },
+    "city_open_maath": {
+      "file": "city_open_maath_strip.png",
+      "role": "city",
+      "footprint": "2x2",
+      "groundFlush": true,
+      "frames": 4,
+      "frameStates": [
+        "construction",
+        "day",
+        "night",
+        "busy"
+      ],
+      "busyMode": "never",
+      "anchor": "bottom-center",
+      "hd": {
+        "frameWidth": 256,
+        "frameHeight": 352,
+        "stripWidth": 1024,
+        "stripHeight": 352
+      },
+      "retro": {
+        "frameWidth": 128,
+        "frameHeight": 176,
+        "stripWidth": 512,
+        "stripHeight": 176
+      }
+    },
+    "city_chattar_clock": {
+      "file": "city_chattar_clock_strip.png",
+      "role": "city",
+      "footprint": "2x2",
+      "groundFlush": true,
+      "allowedSurfaces": [
+        "empty_land",
+        "plaza"
+      ],
+      "frames": 2,
+      "frameStates": [
+        "day",
+        "night"
+      ],
+      "busyMode": "never",
+      "anchor": "bottom-center",
+      "hd": {
+        "frameWidth": 256,
+        "frameHeight": 352,
+        "stripWidth": 512,
+        "stripHeight": 352
+      },
+      "retro": {
+        "frameWidth": 128,
+        "frameHeight": 176,
+        "stripWidth": 256,
+        "stripHeight": 176
+      }
+    },
+    "nat_bamboo_grove": {
+      "file": "nat_bamboo_grove_strip.png",
+      "role": "nature",
+      "footprint": "1x1",
+      "groundFlush": true,
+      "allowedSurfaces": [
+        "empty_land"
+      ],
+      "frames": 2,
+      "frameStates": [
+        "day",
+        "night"
+      ],
+      "busyMode": "never",
+      "anchor": "bottom-center",
+      "hd": {
+        "frameWidth": 128,
+        "frameHeight": 192,
+        "stripWidth": 256,
+        "stripHeight": 192
+      },
+      "retro": {
+        "frameWidth": 64,
+        "frameHeight": 96,
+        "stripWidth": 128,
+        "stripHeight": 96
+      }
+    },
+    "nat_beach_palm": {
+      "file": "nat_beach_palm_strip.png",
+      "role": "nature",
+      "footprint": "1x1",
+      "groundFlush": true,
+      "allowedSurfaces": [
+        "empty_land",
+        "sea"
+      ],
+      "frames": 2,
+      "frameStates": [
+        "day",
+        "night"
+      ],
+      "busyMode": "never",
+      "anchor": "bottom-center",
+      "hd": {
+        "frameWidth": 128,
+        "frameHeight": 192,
+        "stripWidth": 256,
+        "stripHeight": 192
+      },
+      "retro": {
+        "frameWidth": 64,
+        "frameHeight": 96,
+        "stripWidth": 128,
+        "stripHeight": 96
+      }
+    },
+    "nat_hill_green": {
+      "file": "nat_hill_green_strip.png",
+      "role": "nature",
+      "footprint": "2x2",
+      "groundFlush": true,
+      "allowedSurfaces": [
+        "empty_land"
+      ],
+      "frames": 2,
+      "frameStates": [
+        "day",
+        "night"
+      ],
+      "busyMode": "never",
+      "anchor": "bottom-center",
+      "hd": {
+        "frameWidth": 256,
+        "frameHeight": 352,
+        "stripWidth": 512,
+        "stripHeight": 352
+      },
+      "retro": {
+        "frameWidth": 128,
+        "frameHeight": 176,
+        "stripWidth": 256,
+        "stripHeight": 176
+      }
+    },
+    "nat_lighthouse_pier": {
+      "file": "nat_lighthouse_pier_strip.png",
+      "role": "nature",
+      "footprint": "2x2",
+      "groundFlush": true,
+      "allowedSurfaces": [
+        "sea",
+        "water",
+        "empty_land"
+      ],
+      "frames": 2,
+      "frameStates": [
+        "day",
+        "night"
+      ],
+      "busyMode": "never",
+      "anchor": "bottom-center",
+      "hd": {
+        "frameWidth": 256,
+        "frameHeight": 352,
+        "stripWidth": 512,
+        "stripHeight": 352
+      },
+      "retro": {
+        "frameWidth": 128,
+        "frameHeight": 176,
+        "stripWidth": 256,
+        "stripHeight": 176
+      }
+    },
+    "nat_mangrove_cluster": {
+      "file": "nat_mangrove_cluster_strip.png",
+      "role": "nature",
+      "footprint": "2x2",
+      "groundFlush": true,
+      "allowedSurfaces": [
+        "sea",
+        "water",
+        "empty_land"
+      ],
+      "frames": 2,
+      "frameStates": [
+        "day",
+        "night"
+      ],
+      "busyMode": "never",
+      "anchor": "bottom-center",
+      "hd": {
+        "frameWidth": 256,
+        "frameHeight": 352,
+        "stripWidth": 512,
+        "stripHeight": 352
+      },
+      "retro": {
+        "frameWidth": 128,
+        "frameHeight": 176,
+        "stripWidth": 256,
+        "stripHeight": 176
+      }
+    },
+    "nat_mountain_peak": {
+      "file": "nat_mountain_peak_strip.png",
+      "role": "nature",
+      "footprint": "3x3",
+      "groundFlush": true,
+      "allowedSurfaces": [
+        "empty_land"
+      ],
+      "frames": 2,
+      "frameStates": [
+        "day",
+        "night"
+      ],
+      "busyMode": "never",
+      "anchor": "bottom-center",
+      "hd": {
+        "frameWidth": 384,
+        "frameHeight": 512,
+        "stripWidth": 768,
+        "stripHeight": 512
+      },
+      "retro": {
+        "frameWidth": 192,
+        "frameHeight": 256,
+        "stripWidth": 384,
+        "stripHeight": 256
+      }
+    },
+    "nat_paddy_field": {
+      "file": "nat_paddy_field_strip.png",
+      "role": "nature",
+      "footprint": "2x2",
+      "groundFlush": true,
+      "allowedSurfaces": [
+        "empty_land"
+      ],
+      "frames": 2,
+      "frameStates": [
+        "day",
+        "night"
+      ],
+      "busyMode": "never",
+      "anchor": "bottom-center",
+      "hd": {
+        "frameWidth": 256,
+        "frameHeight": 352,
+        "stripWidth": 512,
+        "stripHeight": 352
+      },
+      "retro": {
+        "frameWidth": 128,
+        "frameHeight": 176,
+        "stripWidth": 256,
+        "stripHeight": 176
+      }
+    },
+    "nat_river_ghat_boat": {
+      "file": "nat_river_ghat_boat_strip.png",
+      "role": "nature",
+      "footprint": "1x1",
+      "groundFlush": true,
+      "allowedSurfaces": [
+        "water",
+        "sea",
+        "empty_land"
+      ],
+      "frames": 2,
+      "frameStates": [
+        "day",
+        "night"
+      ],
+      "busyMode": "never",
+      "anchor": "bottom-center",
+      "hd": {
+        "frameWidth": 128,
+        "frameHeight": 192,
+        "stripWidth": 256,
+        "stripHeight": 192
+      },
+      "retro": {
+        "frameWidth": 64,
+        "frameHeight": 96,
+        "stripWidth": 128,
+        "stripHeight": 96
+      }
+    },
+    "nat_rock_outcrop": {
+      "file": "nat_rock_outcrop_strip.png",
+      "role": "nature",
+      "footprint": "1x1",
+      "groundFlush": true,
+      "allowedSurfaces": [
+        "empty_land"
+      ],
+      "frames": 2,
+      "frameStates": [
+        "day",
+        "night"
+      ],
+      "busyMode": "never",
+      "anchor": "bottom-center",
+      "hd": {
+        "frameWidth": 128,
+        "frameHeight": 192,
+        "stripWidth": 256,
+        "stripHeight": 192
+      },
+      "retro": {
+        "frameWidth": 64,
+        "frameHeight": 96,
+        "stripWidth": 128,
+        "stripHeight": 96
+      }
+    },
+    "nat_tea_garden": {
+      "file": "nat_tea_garden_strip.png",
+      "role": "nature",
+      "footprint": "2x2",
+      "groundFlush": true,
+      "allowedSurfaces": [
+        "empty_land"
+      ],
+      "frames": 2,
+      "frameStates": [
+        "day",
+        "night"
+      ],
+      "busyMode": "never",
+      "anchor": "bottom-center",
+      "hd": {
+        "frameWidth": 256,
+        "frameHeight": 352,
+        "stripWidth": 512,
+        "stripHeight": 352
+      },
+      "retro": {
+        "frameWidth": 128,
+        "frameHeight": 176,
+        "stripWidth": 256,
+        "stripHeight": 176
+      }
+    },
+    "nat_waterfall_cliff": {
+      "file": "nat_waterfall_cliff_strip.png",
+      "role": "nature",
+      "footprint": "2x2",
+      "groundFlush": true,
+      "allowedSurfaces": [
+        "empty_land"
+      ],
+      "frames": 2,
+      "frameStates": [
+        "day",
+        "night"
+      ],
+      "busyMode": "never",
+      "anchor": "bottom-center",
+      "hd": {
+        "frameWidth": 256,
+        "frameHeight": 352,
+        "stripWidth": 512,
+        "stripHeight": 352
+      },
+      "retro": {
+        "frameWidth": 128,
+        "frameHeight": 176,
+        "stripWidth": 256,
+        "stripHeight": 176
+      }
+    }
+  }
+}
