@@ -56,6 +56,9 @@ let lastCountdownUpdateMs = 0;
 function getUIContext() {
   const saved = storage.loadActiveGame();
   const savedDef = saved ? scenarios.getScenarioDef(saved.scenarioId) : null;
+  const canContinueSaved =
+    Boolean(saved && savedDef) &&
+    (Boolean(savedDef.isCustom) || scenarios.isScenarioUnlocked(savedDef.id, progression));
   return {
     currentScenario,
     endlessContinued,
@@ -76,7 +79,7 @@ function getUIContext() {
     bankState: bank ? bank.getState() : null,
     selectedCatalogId,
     pendingPlacement,
-    savedSummary: saved && savedDef ? { scenarioDef: savedDef, clock: saved.clock } : null,
+    savedSummary: canContinueSaved ? { scenarioDef: savedDef, clock: saved.clock } : null,
     customScenarios: customScenariosList,
     testingFromEditor,
   };
@@ -141,7 +144,7 @@ function persistActiveGame() {
       ? {
           x: renderer.camera.x,
           y: renderer.camera.y,
-          zoomIndex: renderer.camera.zoomIndex,
+          zoom: renderer.camera.zoom,
           resolutionMode: renderer.resolutionMode,
         }
       : null,
@@ -197,7 +200,11 @@ function applySettingsToRuntime() {
 }
 
 function startScenarioSession(scenarioId, savedSnapshot = null, difficultyOverride = null, { fromEditor = false } = {}) {
-  const sc = scenarios.getScenarioDef(scenarioId) || scenarios.getScenarioDef('s1');
+  let sc = scenarios.getScenarioDef(scenarioId) || scenarios.getScenarioDef('s1');
+  if (!fromEditor && !sc.isCustom && !scenarios.isScenarioUnlocked(sc.id, progression)) {
+    sc = scenarios.getScenarioDef('s1');
+    savedSnapshot = null;
+  }
   currentScenario = sc;
   endlessContinued = Boolean(savedSnapshot?.endlessContinued);
   outcomeEnded = false;
@@ -314,8 +321,11 @@ function startScenarioSession(scenarioId, savedSnapshot = null, difficultyOverri
       const scaleRatio = activeScale / savedScale;
       renderer.camera.x = savedSnapshot.camera.x * scaleRatio;
       renderer.camera.y = savedSnapshot.camera.y * scaleRatio;
-      if (typeof savedSnapshot.camera.zoomIndex === 'number') {
-        renderer.setZoomIndex(savedSnapshot.camera.zoomIndex);
+      if (typeof savedSnapshot.camera.zoom === 'number') {
+        renderer.setZoom(savedSnapshot.camera.zoom);
+      } else if (typeof savedSnapshot.camera.zoomIndex === 'number') {
+        const legacyZooms = [0.5, 0.75, 1.0, 1.5, 2.0];
+        renderer.setZoom(legacyZooms[savedSnapshot.camera.zoomIndex] ?? config.DEFAULT_ZOOM);
       }
       renderer.clampCamera();
       if (renderer.ready) {
@@ -869,11 +879,21 @@ async function boot() {
     ui = new GameUI({
       onContinueGame: () => {
         const saved = storage.loadActiveGame();
-        if (saved && scenarios.getScenarioDef(saved.scenarioId)) {
+        const savedDef = saved ? scenarios.getScenarioDef(saved.scenarioId) : null;
+        if (
+          saved &&
+          savedDef &&
+          (savedDef.isCustom || scenarios.isScenarioUnlocked(saved.scenarioId, progression))
+        ) {
           startScenarioSession(saved.scenarioId, saved);
         }
       },
       onStartScenario: (scenarioId, diffMode) => {
+        const targetDef = scenarios.getScenarioDef(scenarioId);
+        if (!targetDef || (!targetDef.isCustom && !scenarios.isScenarioUnlocked(scenarioId, progression))) {
+          sfx.play('invalid');
+          return;
+        }
         startScenarioSession(scenarioId, null, diffMode);
         persistActiveGame();
       },
@@ -907,7 +927,7 @@ async function boot() {
       },
       onResetCamera: () => {
         if (renderer) {
-          renderer.setZoomIndex(config.DEFAULT_ZOOM_INDEX);
+          renderer.resetZoom();
           renderer.centerOnMap();
         }
       },
@@ -1193,6 +1213,10 @@ async function boot() {
         ui.refreshAllVisible(getUIContext());
       },
       onStartNextScenario: (nextId) => {
+        if (!scenarios.isScenarioUnlocked(nextId, progression)) {
+          sfx.play('invalid');
+          return;
+        }
         startScenarioSession(nextId, null);
         persistActiveGame();
       },
@@ -1211,7 +1235,8 @@ async function boot() {
       onImportScenario: (importedScenario) => {
         storage.upsertCustomScenario(importedScenario);
         refreshCustomScenariosRegistry();
-        ui.openCustomHubModal(getUIContext());
+        startScenarioSession(importedScenario.id, null, appSettings.difficulty);
+        persistActiveGame();
       },
       onDuplicateCustomScenario: (sc) => {
         if (!sc) return;

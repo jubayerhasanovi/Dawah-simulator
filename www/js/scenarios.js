@@ -170,11 +170,20 @@ export function getNextScenarioId(currentId) {
   return scenariosList[idx + 1].id;
 }
 
-export function isEndlessUnlocked() {
-  return true;
+export const FINAL_CAMPAIGN_SCENARIO_ID = 's10';
+
+export function isEndlessUnlocked(progression) {
+  if (ALLOW_DEV_UNLOCK_ALL && progression?.devUnlockAll === true) return true;
+  const done = Array.isArray(progression?.completedScenarios)
+    ? progression.completedScenarios
+    : [];
+  return done.includes(FINAL_CAMPAIGN_SCENARIO_ID);
 }
 
 export function getScenarioUnlockPrevNumber(scenarioId) {
+  if (scenarioId === 'endless') {
+    return CAMPAIGN_SCENARIO_IDS.length;
+  }
   const idx = CAMPAIGN_SCENARIO_IDS.indexOf(scenarioId);
   return idx > 0 ? idx : 0;
 }

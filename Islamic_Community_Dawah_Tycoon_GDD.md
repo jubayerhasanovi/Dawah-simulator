@@ -124,8 +124,8 @@ All 26 building/city visuals come from `Pixelated_Sprites_Strips.zip` extracted 
 4. **Scenario 4 — *City of Endowments* / ওয়াকফ নগরী (`28×28` Multi-District Challenge):**
    * *Start:* Funds `$22,000`, Trust `25%`, Ikhlas `75%`, Old Muslims `110`, New Muslims `8`; **17 buildings unlocked** initially. Features all 5 districts + canal crossing + `3×3` and `2×2` Waqf clusters.
    * *Victory:* Popularity `>= 50,000`, Ikhlas `>= 85%`, Trust `>= 70%`, Old Muslims `>= 750`, New Muslims `>= 120`, and **100% Waqf Self-Sufficiency** (`dailyWaqfIncome >= totalDailyUpkeep` across `>= 6` active facilities).
-5. **Endless Sandbox Mode (*Endless Medina of Service* / অন্তহীন খিদমত — `28×28`):**
-   * Unlocks automatically once all 4 Campaign Scenarios are completed (with a `"Developer Test: Unlock All Scenarios & Endless"` toggle in Settings for testing). Winning any scenario also offers **"Keep Playing (Endless)"**.
+5. **Endless Sandbox Mode (*Endless Khidmah* / অন্তহীন খিদমত — `40×40`):**
+   * Unlocks automatically once Scenario 10 (*Beacon of Bengal* / *বাংলার আলোর প্রদীপ*) is completed. Winning any campaign scenario also offers **"Keep Playing (Endless)"**.
 
 ### Difficulty Modes & Menus / Controls
 * **Difficulty Modes:**

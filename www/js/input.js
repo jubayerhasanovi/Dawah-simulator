@@ -1,19 +1,18 @@
 /**
  * Selectable Touch & Mouse input controller for Islamic Community & Dawah Tycoon.
  * Supports live switching between 'auto', 'touch', and 'mouse' control modes:
- *  - 'mouse': Mouse drag pan, wheel stepped zoom at cursor, hover highlight, left-click tap.
- *  - 'touch': 1-finger kinetic pan, 2-finger stepped pinch zoom, tap selection.
+ *  - 'mouse': Mouse drag pan, smooth continuous wheel/trackpad focal zoom at cursor, hover highlight, left-click tap.
+ *  - 'touch': 1-finger kinetic pan, fluid continuous 2-finger focal pinch zoom + midpoint pan, tap selection.
  *  - 'auto':  Simultaneous touch & mouse support with synthetic-mouse suppression.
- *  - Keyboard: WASD / Arrow keys to pan, +/- to zoom, C/Home to center camera.
+ *  - Keyboard: WASD / Arrow keys to pan, +/- for smooth zoom, C/Home to center camera.
  */
 
-import { CONTROL_MODES, DEFAULT_CONTROL_MODE } from './config.js';
+import { CONTROL_MODES, DEFAULT_CONTROL_MODE, MAX_ZOOM, MIN_ZOOM } from './config.js';
 
 const DRAG_THRESHOLD_PX = 6;
 const TOUCH_TAP_THRESHOLD_PX = 10;
 const TOUCH_TAP_MAX_MS = 350;
 const SYNTHETIC_MOUSE_GUARD_MS = 450;
-const WHEEL_DEBOUNCE_MS = 85;
 const INERTIA_FRICTION = 0.88;
 
 export class InputController {
@@ -43,7 +42,6 @@ export class InputController {
 
     this.controlMode = controlMode;
     this.lastTouchEndMs = 0;
-    this.lastWheelZoomMs = 0;
     this._panAccum = 0;
     this.ghostDragging = false;
     this.lastGhostGrid = null;
@@ -62,14 +60,17 @@ export class InputController {
     this.mouseLastY = 0;
 
     // Touch state
-    this.touchMode = 'none'; // 'none' | 'pan' | 'pinch'
+    this.touchMode = 'none'; // 'none' | 'pan' | 'ghost' | 'pinch'
     this.touchStartX = 0;
     this.touchStartY = 0;
     this.touchLastX = 0;
     this.touchLastY = 0;
     this.touchStartMs = 0;
     this.touchMoved = false;
-    this.pinchBaselineDist = 0;
+    this.pinchStartDist = 0;
+    this.pinchStartZoom = 1;
+    this.pinchAnchorWorld = null;
+    this.pinchTouchCount = 0;
     this.pinchLastMidX = 0;
     this.pinchLastMidY = 0;
 
@@ -199,17 +200,35 @@ export class InputController {
         this._notifyPan(-step, 0);
         break;
       case '+':
-      case '=':
-        if (this.renderer.stepZoom(1) && this.onZoomChange) {
-          this.onZoomChange(this.renderer.camera.zoom);
+      case '=': {
+        e.preventDefault();
+        const factor = Math.exp(0.22);
+        const changed =
+          typeof this.renderer.zoomByFactor === 'function'
+            ? this.renderer.zoomByFactor(factor)
+            : typeof this.renderer.setZoom === 'function'
+              ? this.renderer.setZoom((this.renderer.camera?.zoom ?? 1) * factor)
+              : false;
+        if (changed && this.onZoomChange) {
+          this.onZoomChange(this.renderer.camera?.targetZoom ?? this.renderer.camera?.zoom);
         }
         break;
+      }
       case '-':
-      case '_':
-        if (this.renderer.stepZoom(-1) && this.onZoomChange) {
-          this.onZoomChange(this.renderer.camera.zoom);
+      case '_': {
+        e.preventDefault();
+        const factor = Math.exp(-0.22);
+        const changed =
+          typeof this.renderer.zoomByFactor === 'function'
+            ? this.renderer.zoomByFactor(factor)
+            : typeof this.renderer.setZoom === 'function'
+              ? this.renderer.setZoom((this.renderer.camera?.zoom ?? 1) * factor)
+              : false;
+        if (changed && this.onZoomChange) {
+          this.onZoomChange(this.renderer.camera?.targetZoom ?? this.renderer.camera?.zoom);
         }
         break;
+      }
       case 'c':
       case 'C':
       case 'Home':
@@ -338,17 +357,42 @@ export class InputController {
   _handleWheel(e) {
     if (!this._mouseEnabled()) return;
     e.preventDefault();
+    if (!Number.isFinite(e.deltaY) || Math.abs(e.deltaY) < 0.01) return;
 
-    const now = performance.now();
-    if (now - this.lastWheelZoomMs < WHEEL_DEBOUNCE_MS) return;
-    if (Math.abs(e.deltaY) < 1) return;
-
-    this.lastWheelZoomMs = now;
+    const deltaPx =
+      e.deltaMode === 1 ? e.deltaY * 18 : e.deltaMode === 2 ? e.deltaY * 240 : e.deltaY;
     const pt = this._toCanvasCoords(e.clientX, e.clientY);
-    const delta = e.deltaY < 0 ? 1 : -1;
-    if (this.renderer.stepZoom(delta, pt.x, pt.y) && this.onZoomChange) {
-      this.onZoomChange(this.renderer.camera.zoom);
+    const minZ = this.renderer.camera?.minZoom ?? MIN_ZOOM;
+    const maxZ = this.renderer.camera?.maxZoom ?? MAX_ZOOM;
+    const baseTarget = this.renderer.camera?.targetZoom ?? this.renderer.camera?.zoom ?? 1;
+    const nextTarget = Math.max(minZ, Math.min(maxZ, baseTarget * Math.exp(-deltaPx * 0.0014)));
+
+    let changed = false;
+    if (typeof this.renderer.setTargetZoom === 'function') {
+      changed = this.renderer.setTargetZoom(nextTarget, pt.x, pt.y);
+    } else if (typeof this.renderer.setZoom === 'function') {
+      changed = this.renderer.setZoom(nextTarget, pt.x, pt.y);
     }
+    if (changed && this.onZoomChange) {
+      this.onZoomChange(this.renderer.camera?.targetZoom ?? nextTarget);
+    }
+  }
+
+  _beginPinchGesture(p1, p2, touchCount = 2) {
+    const dist = Math.max(8, Math.hypot(p2.x - p1.x, p2.y - p1.y));
+    const midX = (p1.x + p2.x) / 2;
+    const midY = (p1.y + p2.y) / 2;
+    this.touchMode = 'pinch';
+    this.touchMoved = true;
+    this.pinchTouchCount = touchCount;
+    this.pinchStartDist = dist;
+    this.pinchStartZoom = this.renderer.camera?.zoom ?? 1;
+    this.pinchAnchorWorld =
+      typeof this.renderer.screenToWorld === 'function'
+        ? this.renderer.screenToWorld(midX, midY)
+        : null;
+    this.pinchLastMidX = midX;
+    this.pinchLastMidY = midY;
   }
 
   _handleTouchStart(e) {
@@ -381,11 +425,7 @@ export class InputController {
       }
       const p1 = this._toCanvasCoords(e.touches[0].clientX, e.touches[0].clientY);
       const p2 = this._toCanvasCoords(e.touches[1].clientX, e.touches[1].clientY);
-      this.touchMode = 'pinch';
-      this.touchMoved = true;
-      this.pinchBaselineDist = Math.max(10, Math.hypot(p2.x - p1.x, p2.y - p1.y));
-      this.pinchLastMidX = (p1.x + p2.x) / 2;
-      this.pinchLastMidY = (p1.y + p2.y) / 2;
+      this._beginPinchGesture(p1, p2, e.touches.length);
     }
   }
 
@@ -428,11 +468,11 @@ export class InputController {
     } else if (e.touches.length >= 2) {
       const p1 = this._toCanvasCoords(e.touches[0].clientX, e.touches[0].clientY);
       const p2 = this._toCanvasCoords(e.touches[1].clientX, e.touches[1].clientY);
-      const dist = Math.max(10, Math.hypot(p2.x - p1.x, p2.y - p1.y));
+      const currentDist = Math.max(8, Math.hypot(p2.x - p1.x, p2.y - p1.y));
       const midX = (p1.x + p2.x) / 2;
       const midY = (p1.y + p2.y) / 2;
 
-      if (this.touchMode !== 'pinch') {
+      if (this.touchMode !== 'pinch' || this.pinchTouchCount !== e.touches.length) {
         if (this.touchMode === 'ghost') {
           const elapsedMs = performance.now() - this.touchStartMs;
           this.lastGhostGrid = null;
@@ -440,37 +480,43 @@ export class InputController {
             this.onGhostTouchCancel({ withinGraceWindow: elapsedMs <= 100, elapsedMs });
           }
         }
-        this.touchMode = 'pinch';
-        this.pinchBaselineDist = dist;
-        this.pinchLastMidX = midX;
-        this.pinchLastMidY = midY;
+        this._beginPinchGesture(p1, p2, e.touches.length);
       }
 
       this.touchMoved = true;
 
-      // Smooth 2-finger midpoint camera pan
       const dMidX = midX - this.pinchLastMidX;
       const dMidY = midY - this.pinchLastMidY;
-      if (Math.abs(dMidX) > 0.2 || Math.abs(dMidY) > 0.2) {
-        this.renderer.panByScreen(dMidX, dMidY);
-        this.velocityX = dMidX;
-        this.velocityY = dMidY;
-        this._notifyPan(dMidX, dMidY);
-      }
       this.pinchLastMidX = midX;
       this.pinchLastMidY = midY;
 
-      const ratio = dist / Math.max(10, this.pinchBaselineDist);
-      if (ratio >= 1.2) {
-        if (this.renderer.stepZoom(1, midX, midY) && this.onZoomChange) {
-          this.onZoomChange(this.renderer.camera.zoom);
+      const minZ = this.renderer.camera?.minZoom ?? MIN_ZOOM;
+      const maxZ = this.renderer.camera?.maxZoom ?? MAX_ZOOM;
+      const rawZoom = Math.max(
+        minZ,
+        Math.min(maxZ, this.pinchStartZoom * (currentDist / Math.max(8, this.pinchStartDist)))
+      );
+
+      const prevZoom = this.renderer.camera?.zoom ?? 1;
+      if (typeof this.renderer.applyPinchFocalZoom === 'function') {
+        const res = this.renderer.applyPinchFocalZoom(rawZoom, midX, midY, this.pinchAnchorWorld);
+        if (res?.clampedEdge && typeof this.renderer.screenToWorld === 'function') {
+          this.pinchAnchorWorld = this.renderer.screenToWorld(midX, midY);
         }
-        this.pinchBaselineDist = dist;
-      } else if (ratio <= 0.83) {
-        if (this.renderer.stepZoom(-1, midX, midY) && this.onZoomChange) {
-          this.onZoomChange(this.renderer.camera.zoom);
+      } else {
+        if (Math.abs(dMidX) > 0 || Math.abs(dMidY) > 0) {
+          this.renderer.panByScreen(dMidX, dMidY);
         }
-        this.pinchBaselineDist = dist;
+        if (typeof this.renderer.setZoom === 'function') {
+          this.renderer.setZoom(rawZoom, midX, midY);
+        }
+      }
+
+      if (Math.abs(dMidX) > 0.1 || Math.abs(dMidY) > 0.1) {
+        this._notifyPan(dMidX, dMidY);
+      }
+      if (Math.abs((this.renderer.camera?.zoom ?? rawZoom) - prevZoom) > 0.0005 && this.onZoomChange) {
+        this.onZoomChange(this.renderer.camera.zoom);
       }
     }
   }
@@ -514,15 +560,24 @@ export class InputController {
 
     if (e.touches.length === 0) {
       this.touchMode = 'none';
+      this.pinchAnchorWorld = null;
+      this.pinchTouchCount = 0;
     } else if (e.touches.length === 1) {
       // Dropped from 2 fingers to 1: reset pan anchor cleanly to avoid jump
       const pt = this._toCanvasCoords(e.touches[0].clientX, e.touches[0].clientY);
       this.touchMode = 'pan';
+      this.pinchAnchorWorld = null;
+      this.pinchTouchCount = 0;
       this.touchLastX = pt.x;
       this.touchLastY = pt.y;
       this.touchMoved = true;
       this.velocityX = 0;
       this.velocityY = 0;
+    } else if (e.touches.length >= 2) {
+      // Dropped e.g. from 3 fingers to 2: re-baseline pinch cleanly
+      const p1 = this._toCanvasCoords(e.touches[0].clientX, e.touches[0].clientY);
+      const p2 = this._toCanvasCoords(e.touches[1].clientX, e.touches[1].clientY);
+      this._beginPinchGesture(p1, p2, e.touches.length);
     }
   }
 

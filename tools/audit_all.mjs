@@ -27,8 +27,8 @@ import * as bankMod from '../www/js/bank.js';
 import * as scenarios from '../www/js/scenarios.js';
 import * as storage from '../www/js/storage.js';
 import { InputController } from '../www/js/input.js';
-import { depthSortStructures, isGroundFlushSprite } from '../www/js/renderer.js';
-import { ICONS, formatPhaseCountdown } from '../www/js/ui.js';
+import { IsometricRenderer, clampZoom, depthSortStructures, isGroundFlushSprite } from '../www/js/renderer.js';
+import { GameUI, ICONS, createDistrictSwatch, formatPhaseCountdown, getImportStagingState } from '../www/js/ui.js';
 import { FOLEY_SOUNDS, FoleySFXEngine, sfx } from '../www/js/sfx.js';
 import * as scenarioIO from '../www/js/scenario_io.js';
 import { ScenarioEditor } from '../www/js/editor.js';
@@ -873,9 +873,10 @@ function findOpenSpots(scene, size, count = 1) {
   let tappedCount = 0;
   let panCount = 0;
   const mockRenderer = {
-    camera: { zoom: 1 },
+    camera: { zoom: 1, targetZoom: 1, minZoom: 0.45, maxZoom: 2.5 },
     panByScreen: () => { panCount++; },
-    stepZoom: () => true,
+    setTargetZoom: (z) => { mockRenderer.camera.targetZoom = z; return true; },
+    zoomByFactor: () => true,
     centerOnMap: () => {},
     screenToGrid: () => ({ gx: 5, gy: 5 }),
   };
@@ -922,7 +923,7 @@ function findOpenSpots(scene, size, count = 1) {
   ]);
   assert.equal(deduped.length, 2, 'deduplicateAdvisorQueue must strip duplicate keys');
 
-  // Sequential Campaign Progression (s1..s10) while Tutorial 0, Scenario 1, Endless Sandbox & Custom Scenarios are immediately playable
+  // Sequential Campaign Progression (s1..s10 -> unlocks Endless Khidmah) while Tutorial 0, Scenario 1 & Custom Scenarios are immediately playable
   const mem = new Map();
   const mockStore = {
     getItem: (k) => (mem.has(k) ? mem.get(k) : null),
@@ -930,10 +931,11 @@ function findOpenSpots(scene, size, count = 1) {
     removeItem: (k) => mem.delete(k),
   };
   const freshProg = storage.loadProgression(mockStore);
-  assert.equal(scenarios.isEndlessUnlocked(freshProg), true, 'Endless Sandbox must be immediately playable');
+  assert.equal(freshProg.endlessUnlocked, false, 'Fresh progression must keep endlessUnlocked=false');
+  assert.equal(scenarios.isEndlessUnlocked(freshProg), false, 'Endless Khidmah must start locked on fresh profile');
   assert.equal(scenarios.isScenarioUnlocked('tutorial_0', freshProg), true, 'Tutorial Scenario 0 must be immediately playable');
   assert.equal(scenarios.isScenarioUnlocked('s1', freshProg), true, 'Scenario 1 must be immediately playable');
-  assert.equal(scenarios.isScenarioUnlocked('endless', freshProg), true, 'Endless Mode must be immediately playable');
+  assert.equal(scenarios.isScenarioUnlocked('endless', freshProg), false, 'Endless Khidmah must require Scenario 10 completion');
   assert.equal(scenarios.isScenarioUnlocked('s2', freshProg), false, 'Scenario 2 must require Scenario 1 completion');
 
   const campaignIds = ['s1', 's2', 's3', 's4', 's5', 's6', 's7', 's8', 's9', 's10'];
@@ -941,10 +943,16 @@ function findOpenSpots(scene, size, count = 1) {
     storage.markScenarioCompleted(campaignIds[i], mockStore);
     const curProg = storage.loadProgression(mockStore);
     assert.equal(scenarios.isScenarioUnlocked(campaignIds[i + 1], curProg), true, `${campaignIds[i + 1]} should unlock after ${campaignIds[i]}`);
+    assert.equal(scenarios.isScenarioUnlocked('endless', curProg), false, `Endless Khidmah must remain locked after ${campaignIds[i]} (before s10)`);
     if (i + 2 < campaignIds.length) {
       assert.equal(scenarios.isScenarioUnlocked(campaignIds[i + 2], curProg), false, `${campaignIds[i + 2]} should stay locked before ${campaignIds[i + 1]}`);
     }
   }
+  storage.markScenarioCompleted('s10', mockStore);
+  const doneAllProg = storage.loadProgression(mockStore);
+  assert.equal(doneAllProg.endlessUnlocked, true, 'Completing Scenario 10 must set endlessUnlocked=true');
+  assert.equal(scenarios.isEndlessUnlocked(doneAllProg), true, 'isEndlessUnlocked must return true after s10');
+  assert.equal(scenarios.isScenarioUnlocked('endless', doneAllProg), true, 'Endless Khidmah must unlock after Scenario 10');
 
   // Resolution mode, haptics, Foley SFX, Rain Ambient & Weather Visuals settings persistence
   assert.equal(storage.loadSettings(mockStore).resolutionMode, 'hd');
@@ -1577,7 +1585,7 @@ function findOpenSpots(scene, size, count = 1) {
   assert.ok(html.includes('credits.s3Item6'), 'Credits modal must include credits.s3Item6');
 
   const swText = fs.readFileSync(path.join(WWW, 'sw.js'), 'utf8');
-  assert.ok(swText.includes("const CACHE_NAME = 'icdt-pwa-v2.5.0';"), 'sw.js must use v2.5.0 cache name');
+  assert.ok(swText.includes("const CACHE_NAME = 'icdt-pwa-v2.5.1';"), 'sw.js must use v2.5.1 cache name');
   assert.ok(swText.includes("'./vendor/pixi.min.js'"), 'sw.js must precache ./vendor/pixi.min.js');
 
   // Zero external CDN URLs anywhere in www/
@@ -1621,12 +1629,12 @@ function findOpenSpots(scene, size, count = 1) {
   assert.ok(i18n.t('credits.s3Item1', null, 'en').includes('PixiJS v8') && i18n.t('credits.s3Item1', null, 'en').includes('MIT'));
   assert.ok(i18n.t('credits.s3Item1', null, 'bn').includes('PixiJS v8') && i18n.t('credits.s3Item1', null, 'bn').includes('MIT'));
 
-  // Verify v2.5.0 version consistency, Dawah/দাওয়াহ title, dev unlock removal & circular icon-only Build FAB
+  // Verify v2.5.1 version consistency, Dawah/দাওয়াহ title, dev unlock removal & circular icon-only Build FAB
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
   const gradle = fs.readFileSync(path.join(ROOT, 'android/app/build.gradle'), 'utf8');
   const cssSrc = fs.readFileSync(path.join(WWW, 'css/style.css'), 'utf8');
-  assert.equal(pkg.version, '2.5.0');
-  assert.equal(config.GAME_VERSION, '2.5.0');
+  assert.equal(pkg.version, '2.5.1');
+  assert.equal(config.GAME_VERSION, '2.5.1');
   assert.equal(config.ALLOW_DEV_UNLOCK_ALL, false, 'ALLOW_DEV_UNLOCK_ALL must be false in production');
   assert.equal(html.includes('btn-dev-unlock-toggle'), false, 'Unlock All Scenarios button must be removed from index.html');
   assert.equal(html.includes('build-fab-label'), false, 'Circular Build FAB must be icon-only with zero text label span');
@@ -1635,16 +1643,400 @@ function findOpenSpots(scene, size, count = 1) {
   assert.ok(/\.pixel-btn\.build-fab-btn\s*\{[^}]*width:\s*52px;[^}]*height:\s*52px;[^}]*border-radius:\s*50%/s.test(cssSrc), 'Build FAB must be 52x52 circular button');
   assert.equal(i18n.t('app.title', null, 'en'), 'Dawah');
   assert.equal(i18n.t('app.title', null, 'bn'), 'দাওয়াহ');
-  assert.equal(i18n.t('app.versionTag', null, 'en'), 'v2.5.0');
-  assert.equal(i18n.t('app.versionTag', null, 'bn'), 'v2.5.0');
-  assert.ok(gradle.includes('versionCode 250'), 'build.gradle must have versionCode 250');
-  assert.ok(gradle.includes('versionName "2.5.0"'), 'build.gradle must have versionName "2.5.0"');
+  assert.equal(i18n.t('app.versionTag', null, 'en'), 'v2.5.1');
+  assert.equal(i18n.t('app.versionTag', null, 'bn'), 'v2.5.1');
+  assert.equal(i18n.t('menu.downloadApk', null, 'en'), 'Download Android APK (v2.5.1)');
+  assert.equal(i18n.t('menu.downloadApk', null, 'bn'), 'অ্যান্ড্রয়েড APK ডাউনলোড (v2.5.1)');
+  assert.equal(html.includes('v2.5.0'), false, 'index.html must not contain stale v2.5.0 strings');
+  assert.ok(gradle.includes('versionCode 251'), 'build.gradle must have versionCode 251');
+  assert.ok(gradle.includes('versionName "2.5.1"'), 'build.gradle must have versionName "2.5.1"');
+  for (const clRel of [
+    'fastlane/metadata/android/en-US/changelogs/251.txt',
+    'fastlane/metadata/android/en-US/changelogs/default.txt',
+    'fastlane/metadata/android/bn-BD/changelogs/251.txt',
+    'fastlane/metadata/android/bn-BD/changelogs/default.txt',
+  ]) {
+    const clTxt = fs.readFileSync(path.join(ROOT, clRel), 'utf8');
+    assert.ok(clTxt.startsWith('v2.5.1'), `${clRel} must start with v2.5.1`);
+    assert.ok(clTxt.length <= 500, `${clRel} exceeds 500 chars (${clTxt.length})`);
+  }
 
-  recordPass('7. PixiJS v8 WebGL Offline, GPU Chunks & v2.5.0 Dawah Release Polish', 'Verified offline www/vendor/pixi.min.js, zero CDN URLs, zero v7 APIs, 8x8 batched chunks, 4-corner frustum culling, context loss recovery, _hudCache dirty-checking, circular 52x52 Build button, dev-unlock removal, and Dawah v2.5.0 parity.');
+  recordPass('7. PixiJS v8 WebGL Offline, GPU Chunks & v2.5.1 Dawah Release Polish', 'Verified offline www/vendor/pixi.min.js, zero CDN URLs, zero v7 APIs, 8x8 batched chunks, 4-corner frustum culling, context loss recovery, _hudCache dirty-checking, circular 52x52 Build button, dev-unlock removal, and Dawah v2.5.1 parity.');
+}
+
+// ============================================================================
+// 8. v2.5.1 REGRESSION SUITE: SCENARIO 10 RENAME, ENDLESS LOCK, CONTINUOUS ZOOM & STAGED FILE IMPORT
+// ============================================================================
+{
+  // 8.1 Zero occurrences of "Medina of Bengal" or "বাংলার মদিনা" / "বাংলার মদীনা" across repo
+  const bannedTerms = ['Medina of Bengal', 'বাংলার মদিনা', 'বাংলার মদীনা', 'Endless Medina'];
+  const skipDirs = new Set(['.git', 'node_modules', '.venv', 'android', 'releases', 'keystore']);
+  function walkRepoTextFiles(dir, out = []) {
+    for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (skipDirs.has(ent.name)) continue;
+      const full = path.join(dir, ent.name);
+      if (ent.isDirectory()) {
+        walkRepoTextFiles(full, out);
+      } else if (/\.(js|mjs|json|md|html|css|txt|webmanifest)$/i.test(ent.name) && ent.name !== 'audit_all.mjs' && !full.includes(`${path.sep}vendor${path.sep}`)) {
+        out.push(full);
+      }
+    }
+    return out;
+  }
+  for (const file of walkRepoTextFiles(ROOT)) {
+    const txt = fs.readFileSync(file, 'utf8');
+    for (const term of bannedTerms) {
+      assert.equal(txt.includes(term), false, `Forbidden legacy title "${term}" found in ${path.relative(ROOT, file)}`);
+    }
+  }
+
+  // Verify Scenario 10 EN ("Beacon of Bengal") & BN ("বাংলার আলোকবর্তিকা") parity + Endless unlock strings
+  assert.ok(i18n.t('scenario.s10.title', null, 'en').includes('Beacon of Bengal'), 'EN Scenario 10 title must contain Beacon of Bengal');
+  assert.ok(i18n.t('scenario.s10.title', null, 'bn').includes('বাংলার আলোকবর্তিকা'), 'BN Scenario 10 title must contain বাংলার আলোকবর্তিকা');
+  assert.equal(i18n.t('scenario.unlockEndless', null, 'en'), 'Complete Scenario 10 to unlock Endless Khidmah');
+  assert.equal(i18n.t('scenario.unlockEndless', null, 'bn'), 'আনলক করতে সিনারিও ১০ সম্পন্ন করুন');
+
+  // 8.1b Verify official loading screen app-icon.png, Main Menu crest, and shared District Zone swatches + map tints
+  const idxHtml8 = fs.readFileSync(path.join(WWW, 'index.html'), 'utf8');
+  const css8 = fs.readFileSync(path.join(WWW, 'css/style.css'), 'utf8');
+  const renderer8 = fs.readFileSync(path.join(WWW, 'js/renderer.js'), 'utf8');
+  assert.ok(
+    idxHtml8.includes('<img src="assets/app-icon.png" alt="Dawah" class="loading-app-icon">'),
+    'Loading modal must render <img src="assets/app-icon.png" alt="Dawah" class="loading-app-icon">'
+  );
+  assert.ok(
+    idxHtml8.includes('<img src="assets/app-icon.png" alt="Dawah" class="menu-emblem">'),
+    'Main Menu must render official assets/app-icon.png crest'
+  );
+  assert.equal(idxHtml8.includes('loading-emblem'), false, 'Old placeholder loading-emblem SVG must be removed');
+  assert.equal(/<svg[^>]*class="menu-emblem"/i.test(idxHtml8), false, 'Old placeholder menu-emblem SVG must be removed');
+  assert.ok(
+    /\.loading-app-icon\s*\{[^}]*width:\s*72px;[^}]*height:\s*72px;[^}]*aspect-ratio:\s*1\s*\/\s*1;[^}]*object-fit:\s*contain;[^}]*flex-shrink:\s*0;/s.test(css8),
+    '.loading-app-icon must lock 72x72 1:1 aspect ratio'
+  );
+  assert.ok(
+    /\.loading-card\s*\{[^}]*max-width:\s*min\(360px,\s*88vw\);[^}]*box-sizing:\s*border-box;/s.test(css8),
+    '.loading-card must enforce max-width: min(360px, 88vw); box-sizing: border-box;'
+  );
+  assert.ok(
+    /\.zone-color-swatch\s*\{[^}]*width:\s*12px;[^}]*height:\s*12px;[^}]*border-radius:\s*3px;/s.test(css8),
+    '.zone-color-swatch CSS must define 12x12 rounded swatch'
+  );
+  assert.deepEqual(config.DISTRICT_COLORS, {
+    commercial_hub: '#f5b041',
+    low_income_residential: '#eb6b34',
+    university_quarter: '#38bdf8',
+    quiet_suburbs: '#a78bfa',
+    high_skepticism: '#f43f5e',
+  });
+  assert.ok(renderer8.includes('DISTRICT_COLORS[tile.district]'), 'renderer.js must use shared config.DISTRICT_COLORS');
+
+  // Verify ScenarioEditor District Zone Brush buttons render matching background color swatches in both EN and BN
+  const prevDocSwatch = globalThis.document;
+  const makeMiniDomNode = (tag) => {
+    const attrs = new Map();
+    const classes = new Set();
+    return {
+      tagName: String(tag).toUpperCase(),
+      className: '',
+      textContent: '',
+      value: '',
+      type: '',
+      title: '',
+      disabled: false,
+      checked: false,
+      style: {},
+      children: [],
+      childNodes: [],
+      classList: {
+        add: (...cs) => cs.forEach((c) => classes.add(c)),
+        remove: (...cs) => cs.forEach((c) => classes.delete(c)),
+        toggle: (c, f) => {
+          const on = f === undefined ? !classes.has(c) : Boolean(f);
+          if (on) classes.add(c);
+          else classes.delete(c);
+          return on;
+        },
+        contains: (c) => classes.has(c),
+      },
+      setAttribute(k, v) { attrs.set(k, String(v)); },
+      getAttribute(k) { return attrs.has(k) ? attrs.get(k) : null; },
+      appendChild(n) { this.children.push(n); this.childNodes.push(n); return n; },
+      append(...ns) { ns.forEach((n) => this.appendChild(n)); },
+      addEventListener() {},
+      querySelectorAll() { return []; },
+    };
+  };
+  const editorBodyStub = makeMiniDomNode('div');
+  editorBodyStub.innerHTML = '';
+  globalThis.document = {
+    createElement: (tag) => makeMiniDomNode(tag),
+    createTextNode: (t) => ({ nodeType: 3, textContent: String(t) }),
+    getElementById: (id) => (id === 'editor-panel-body' ? editorBodyStub : null),
+    querySelectorAll: () => [],
+  };
+  const swatchEditor = new ScenarioEditor({ renderer: null });
+  swatchEditor.active = true;
+  swatchEditor.draft = scenarioIO.createDefaultSampleCustomScenarios()[0];
+  i18n.setLanguage('en', { persist: false });
+  swatchEditor._ensurePersistentTabsDom();
+  assert.equal(swatchEditor._mapRefs.zoneBrushMap.size, 5, 'Must build all 5 District Zone Brush buttons');
+  for (const d of config.DISTRICT_TYPES) {
+    const entry = swatchEditor._mapRefs.zoneBrushMap.get(d);
+    assert.ok(entry, `Missing zone brush entry for ${d}`);
+    assert.equal(entry.swatch.style.background, config.DISTRICT_COLORS[d], `Swatch background mismatch for ${d}`);
+    assert.equal(entry.lbl.textContent, i18n.t(`district.${d}.name`, null, 'en'));
+  }
+  // Switch to Bangla and verify swatches remain intact while labels translate to Bangla
+  i18n.setLanguage('bn', { persist: false });
+  swatchEditor._syncMapPaneTranslations();
+  for (const d of config.DISTRICT_TYPES) {
+    const entry = swatchEditor._mapRefs.zoneBrushMap.get(d);
+    assert.equal(entry.btn.children[0], entry.swatch, `Swatch must remain prepended in BN for ${d}`);
+    assert.equal(entry.swatch.style.background, config.DISTRICT_COLORS[d], `Swatch background must persist in BN for ${d}`);
+    assert.equal(entry.lbl.textContent, i18n.t(`district.${d}.name`, null, 'bn'));
+  }
+  // Also verify erase fallback swatch helper
+  const eraseSwatch = createDistrictSwatch('erase');
+  assert.equal(eraseSwatch.classList.contains('is-erase'), true);
+  i18n.setLanguage('en', { persist: false });
+  globalThis.document = prevDocSwatch;
+
+  // 8.2 Continuous 60 FPS Focal-Point Zooming: zero discrete zoom arrays/snapping + fractional round-trip accuracy
+  for (const jf of ['config.js', 'input.js', 'renderer.js', 'editor.js']) {
+    const src = fs.readFileSync(path.join(WWW, 'js', jf), 'utf8');
+    assert.equal(/\bZOOM_LEVELS\b|\bZOOM_STEPS\b|\bsetZoomIndex\b|\bstepZoom\b|\bWHEEL_DEBOUNCE_MS\b/.test(src), false, `Discrete zoom artifact remained in www/js/${jf}`);
+  }
+  assert.equal(config.MIN_ZOOM, 0.45);
+  assert.equal(config.MAX_ZOOM, 2.5);
+  assert.equal(clampZoom(0.1), 0.45);
+  assert.equal(clampZoom(9.9), 2.5);
+
+  // Test IsometricRenderer coordinate round-trip & focal-point wheel/pinch zoom across arbitrary floats
+  const iso = new IsometricRenderer(null, { mapWidth: 38, mapHeight: 38, resolutionMode: 'hd' });
+  iso.camera.viewWidth = 1280;
+  iso.camera.viewHeight = 720;
+  iso.centerOnMap();
+
+  const testZooms = [0.45, 0.63, 0.89, 1.0, 1.17, 1.53, 1.84, 2.31, 2.5];
+  for (const resMode of ['hd', 'retro']) {
+    iso.resolutionMode = resMode;
+    iso.tileMetrics = config.getResolutionTileMetrics(resMode);
+    iso.centerOnMap();
+    for (const z of testZooms) {
+      iso.setZoom(z, 412, 278);
+      assert.ok(Math.abs(iso.camera.zoom - z) < 1e-9, `Expected zoom ${z}, got ${iso.camera.zoom}`);
+      for (const [col, row] of [[0, 0], [1, 17], [7, 11], [19, 19], [31, 6], [37, 37]]) {
+        const scr = iso.gridToScreen(col, row);
+        const rt1 = iso.screenToGrid(scr.x, scr.y);
+        const rt2 = iso.screenToGrid(scr);
+        assert.deepEqual(rt1, { gx: col, gy: row }, `Round-trip mismatch at zoom=${z} (${resMode}) for (${col},${row})`);
+        assert.deepEqual(rt2, { gx: col, gy: row }, `Object round-trip mismatch at zoom=${z} (${resMode}) for (${col},${row})`);
+      }
+    }
+  }
+
+  // Test smooth wheel targetZoom exponential easing around cursor anchor (stationary world point under cursor!)
+  iso.resolutionMode = 'hd';
+  iso.tileMetrics = config.getResolutionTileMetrics('hd');
+  iso.centerOnMap();
+  iso.setZoom(1.0);
+  const anchorX = 340;
+  const anchorY = 230;
+  const worldUnderCursorBefore = iso.screenToWorld(anchorX, anchorY);
+  const wheelTarget = clampZoom(1.0 * Math.exp(-(-240) * 0.0014)); // zoom in smoothly
+  iso.setTargetZoom(wheelTarget, anchorX, anchorY);
+  for (let frame = 0; frame < 60; frame++) {
+    iso.updateZoomSmoothing(1 / 60);
+    const worldDuring = iso.screenToWorld(anchorX, anchorY);
+    assert.ok(Math.abs(worldDuring.x - worldUnderCursorBefore.x) < 1e-4, 'World X under cursor drifted during zoom smoothing');
+    assert.ok(Math.abs(worldDuring.y - worldUnderCursorBefore.y) < 1e-4, 'World Y under cursor drifted during zoom smoothing');
+  }
+  assert.ok(Math.abs(iso.camera.zoom - wheelTarget) < 0.0005, 'Zoom must converge smoothly to targetZoom within 60 frames');
+
+  // Test InputController continuous 2-finger pinch + simultaneous 2-finger pan
+  const evMap = new Map();
+  const winEvMap = new Map();
+  globalThis.window = {
+    addEventListener: (ev, fn) => winEvMap.set(ev, fn),
+    removeEventListener: (ev) => winEvMap.delete(ev),
+  };
+  const pinchCanvas = {
+    addEventListener: (ev, fn) => evMap.set(ev, fn),
+    removeEventListener: (ev) => evMap.delete(ev),
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 1280, height: 720 }),
+  };
+  iso.centerOnMap();
+  iso.setZoom(1.0);
+  const pinchCtrl = new InputController({ canvas: pinchCanvas, renderer: iso, controlMode: 'touch' });
+  // Initial 2 fingers: (500, 360) & (700, 360) -> startDist = 200, mid = (600, 360)
+  const pinchedWorld0 = iso.screenToWorld(600, 360);
+  evMap.get('touchstart')({
+    preventDefault() {},
+    touches: [{ clientX: 500, clientY: 360 }, { clientX: 700, clientY: 360 }],
+  });
+  // Spread fingers to dist = 274 (1.37x -> non-stepped zoom 1.37!) AND pan midpoint to (645, 390)
+  evMap.get('touchmove')({
+    preventDefault() {},
+    touches: [{ clientX: 508, clientY: 390 }, { clientX: 782, clientY: 390 }],
+  });
+  assert.ok(Math.abs(iso.camera.zoom - 1.37) < 1e-6, `Expected continuous pinch zoom 1.37, got ${iso.camera.zoom}`);
+  const pinchedWorldAfter = iso.screenToWorld(645, 390);
+  assert.ok(Math.abs(pinchedWorldAfter.x - pinchedWorld0.x) < 1e-4, 'Pinched world X must stay locked to live 2-finger midpoint');
+  assert.ok(Math.abs(pinchedWorldAfter.y - pinchedWorld0.y) < 1e-4, 'Pinched world Y must stay locked to live 2-finger midpoint');
+  pinchCtrl.destroy();
+
+  // 8.3 Staged File Import State Machine (Choose File -> Validate -> Play + DAWAH1: Share Code coexistence)
+  const domNodes = new Map();
+  const makeStubEl = (id) => {
+    const handlers = new Map();
+    const classSet = new Set(['import-preview-box', 'import-error-box', 'import-scenario-modal'].includes(id) ? ['hidden'] : []);
+    return {
+      id,
+      value: '',
+      files: [],
+      disabled: id === 'btn-import-confirm',
+      textContent: '',
+      innerHTML: '',
+      title: '',
+      style: {},
+      classList: {
+        add: (...cls) => cls.forEach((c) => classSet.add(c)),
+        remove: (...cls) => cls.forEach((c) => classSet.delete(c)),
+        toggle: (c, force) => {
+          const on = force === undefined ? !classSet.has(c) : Boolean(force);
+          if (on) classSet.add(c);
+          else classSet.delete(c);
+          return on;
+        },
+        contains: (c) => classSet.has(c),
+      },
+      setAttribute() {},
+      getAttribute: () => null,
+      addEventListener: (ev, fn) => handlers.set(ev, fn),
+      click() {
+        const fn = handlers.get('click');
+        if (fn) fn({ currentTarget: this, target: this });
+      },
+      trigger(ev, extra = {}) {
+        const fn = handlers.get(ev);
+        return fn ? fn({ currentTarget: this, target: this, ...extra }) : undefined;
+      },
+    };
+  };
+  for (const id of [
+    'input-import-file',
+    'btn-import-choose-file',
+    'import-chosen-filename',
+    'input-import-code',
+    'import-preview-box',
+    'import-error-box',
+    'btn-import-validate',
+    'btn-import-confirm',
+    'btn-import-close',
+    'import-scenario-modal',
+    'btn-mm-endless',
+    'mm-endless-status',
+  ]) {
+    domNodes.set(id, makeStubEl(id));
+  }
+  const savedDoc = globalThis.document;
+  globalThis.document = {
+    getElementById: (id) => domNodes.get(id) || null,
+    querySelectorAll: () => [],
+    addEventListener: () => {},
+    documentElement: { lang: 'en', setAttribute() {} },
+  };
+
+  let playedScenario = null;
+  const testUi = new GameUI({
+    onImportScenario: (sc) => { playedScenario = sc; },
+  });
+
+  // Also verify Main Menu Endless Khidmah lock rendering via GameUI
+  const freshProg8 = storage.getDefaultProgression();
+  const doneAllProg8 = { ...freshProg8, completedScenarios: [...scenarios.CAMPAIGN_SCENARIO_IDS], endlessUnlocked: true };
+  testUi.renderMainMenu({ progression: freshProg8, savedSummary: null });
+  assert.equal(domNodes.get('btn-mm-endless').disabled, true, 'Main Menu Endless button must be disabled when s10 incomplete');
+  assert.equal(domNodes.get('btn-mm-endless').classList.contains('is-locked'), true);
+  assert.equal(domNodes.get('mm-endless-status').textContent, 'Complete Scenario 10 to unlock Endless Khidmah');
+  testUi.renderMainMenu({ progression: doneAllProg8, savedSummary: null });
+  assert.equal(domNodes.get('btn-mm-endless').disabled, false, 'Main Menu Endless button must unlock when s10 completed');
+  assert.equal(domNodes.get('btn-mm-endless').classList.contains('is-locked'), false);
+
+  // Step A: Open Import Modal & click Validate with nothing selected -> shows exact choose-file-first error
+  i18n.setLanguage('en', { persist: false });
+  testUi.openImportModal();
+  await domNodes.get('btn-import-validate').trigger('click');
+  assert.equal(domNodes.get('import-error-box').classList.contains('hidden'), false);
+  assert.equal(domNodes.get('import-error-box').textContent, 'Please choose a .json or .dawah.json file first.');
+  assert.equal(domNodes.get('btn-import-confirm').disabled, true);
+
+  // Step B: File input click resets value='', then change stages file WITHOUT validating and WITHOUT clearing value!
+  const sampleSc = scenarioIO.createDefaultSampleCustomScenarios()[0];
+  const exportedSample = scenarioIO.exportScenarioToJson(sampleSc);
+  const fakeFile = {
+    name: exportedSample.filename,
+    text: async () => exportedSample.json,
+  };
+  const fileInp = domNodes.get('input-import-file');
+  fileInp.value = 'C:\\fakepath\\old.dawah.json';
+  fileInp.click();
+  assert.equal(fileInp.value, '', 'click handler on file input must reset value before OS picker opens');
+
+  fileInp.value = `C:\\fakepath\\${exportedSample.filename}`;
+  fileInp.files = [fakeFile];
+  fileInp.trigger('change');
+
+  assert.equal(fileInp.value, `C:\\fakepath\\${exportedSample.filename}`, 'change handler must NOT clear fileInput.value');
+  assert.equal(getImportStagingState().stagedImportFile, fakeFile, 'change handler must stage stagedImportFile');
+  assert.equal(getImportStagingState().validatedImportScenario, null, 'change handler must NOT auto-validate');
+  assert.equal(domNodes.get('btn-import-validate').disabled, false, 'Validate button must be enabled after file select');
+  assert.equal(domNodes.get('btn-import-confirm').disabled, true, 'Play button must stay disabled until Validate succeeds');
+  assert.ok(domNodes.get('import-preview-box').textContent.includes(`Selected: ${exportedSample.filename}`), 'Status must show Selected filename');
+
+  // Step C: Clicking Validate parses stagedImportFile (even if clicked twice!) and unlocks Play
+  const valRes1 = await domNodes.get('btn-import-validate').trigger('click');
+  assert.equal(valRes1.ok, true);
+  assert.equal(getImportStagingState().stagedImportFile, fakeFile, 'stagedImportFile must stay stored for repeated Validate clicks');
+  assert.equal(getImportStagingState().validatedImportScenario?.id, sampleSc.id);
+  assert.equal(domNodes.get('btn-import-confirm').disabled, false, 'Play button must enable after validation succeeds');
+  assert.equal(domNodes.get('import-preview-box').classList.contains('io-valid-summary'), true);
+  assert.ok(domNodes.get('import-preview-box').textContent.includes('Validation passed! Click Play to start.'));
+
+  // Clicking Validate a 2nd time still works without "choose a .json file" error!
+  const valRes2 = await domNodes.get('btn-import-validate').trigger('click');
+  assert.equal(valRes2.ok, true);
+  assert.equal(domNodes.get('btn-import-confirm').disabled, false);
+
+  // Step D: Test DAWAH1: Share Code validation in the same modal with zero interference
+  const sample2 = scenarioIO.createDefaultSampleCustomScenarios()[1];
+  const code2 = await scenarioIO.encodeShareCode(sample2);
+  const codeInp = domNodes.get('input-import-code');
+  codeInp.value = code2;
+  codeInp.trigger('input');
+  assert.equal(domNodes.get('btn-import-confirm').disabled, true, 'Editing share code resets Play to disabled until Validate');
+  assert.equal(getImportStagingState().stagedImportFile, fakeFile, 'Typing share code must not wipe stagedImportFile');
+  await domNodes.get('btn-import-validate').trigger('click');
+  assert.equal(getImportStagingState().validatedImportScenario?.id, sample2.id);
+  assert.equal(domNodes.get('btn-import-confirm').disabled, false);
+
+  // Clearing share code restores staged file mode cleanly; re-validating validates stagedImportFile; clicking Play launches it!
+  codeInp.value = '';
+  codeInp.trigger('input');
+  await domNodes.get('btn-import-validate').trigger('click');
+  assert.equal(getImportStagingState().validatedImportScenario?.id, sampleSc.id);
+  domNodes.get('btn-import-confirm').trigger('click');
+  assert.equal(playedScenario?.id, sampleSc.id, 'Clicking Play must launch validatedImportScenario directly');
+  assert.equal(domNodes.get('import-scenario-modal').classList.contains('hidden'), true, 'Import modal must close on Play');
+
+  globalThis.document = savedDoc;
+
+  recordPass('8. v2.5.1 Loading Icon, Zone Swatches, Progression Lock, Smooth Zoom & Staged Import', 'Verified official loading/menu app-icon.png, 5 shared District Zone color swatches & map tints (EN/BN), 0 legacy Medina titles, Beacon of Bengal / বাংলার আলোকবর্তিকা parity, Endless Khidmah locked until Scenario 10, continuous 60 FPS focal zoom, and staged Choose -> Validate -> Play state machine.');
 }
 
 console.log('\n============================================================');
-console.log('DAWAH v2.5.0 — FULL E2E AUDIT REPORT');
+console.log('DAWAH v2.5.1 — FULL E2E AUDIT REPORT');
 console.log('============================================================');
 for (const r of results) {
   console.log(`[PASS] ${r.section}\n       ${r.detail}`);

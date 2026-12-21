@@ -21,7 +21,7 @@ import * as i18n from './i18n.js';
 import * as assets from './assets.js';
 import * as scenarios from './scenarios.js';
 import * as scenarioIO from './scenario_io.js';
-import { drawBuildingThumbnail } from './ui.js';
+import { createDistrictSwatch, drawBuildingThumbnail } from './ui.js';
 import { sfx } from './sfx.js';
 
 const MAX_UNDO = 25;
@@ -1007,11 +1007,16 @@ export class ScenarioEditor {
     const zonesWrap = this._mkEl('div', 'option-col hidden');
     const zoneHdr = this._mkEl('div', 'ed-label', i18n.t('editor.zoneBrushes'));
     const zRow = this._mkEl('div', 'ed-chip-grid');
+    const zoneBrushMap = new Map();
     for (const d of config.DISTRICT_TYPES) {
-      const b = this._mkEl('button', 'pixel-btn ed-chip', i18n.t(`district.${d}.name`));
+      const b = this._mkEl('button', 'pixel-btn ed-chip ed-zone-brush-btn');
       b.type = 'button';
       b.setAttribute('data-zone-brush', d);
+      const swatch = createDistrictSwatch(d);
+      const lbl = this._mkEl('span', 'zone-brush-label', i18n.t(`district.${d}.name`));
+      b.append(swatch, lbl);
       zRow.appendChild(b);
+      zoneBrushMap.set(d, { btn: b, swatch, lbl });
     }
     zRow.addEventListener('click', (e) => {
       const hit = e.target?.closest?.('[data-zone-brush]');
@@ -1046,6 +1051,7 @@ export class ScenarioEditor {
       stampCardMap,
       zoneHdr,
       zRow,
+      zoneBrushMap,
     };
   }
 
@@ -1073,8 +1079,8 @@ export class ScenarioEditor {
       entry.lbl.textContent = name;
     }
     r.zoneHdr.textContent = i18n.t('editor.zoneBrushes');
-    for (const b of r.zRow.querySelectorAll('[data-zone-brush]')) {
-      b.textContent = i18n.t(`district.${b.getAttribute('data-zone-brush')}.name`);
+    for (const [d, entry] of r.zoneBrushMap.entries()) {
+      entry.lbl.textContent = i18n.t(`district.${d}.name`);
     }
   }
 

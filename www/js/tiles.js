@@ -67,6 +67,7 @@ export function getTileResolutionMode() {
 
 export function setTileResolutionMode(mode) {
   activeTileMode = normalizeMode(mode);
+  if (typeof document === 'undefined') return null;
   return generateProceduralTiles(activeTileMode);
 }
 

@@ -95,8 +95,52 @@ export function drawBuildingThumbnail(canvas, spriteKey) {
   );
 }
 
+/**
+ * Create a crisp inline District Zone color swatch indicator synced to config.DISTRICT_COLORS.
+ */
+export function createDistrictSwatch(districtKey) {
+  const swatch = document.createElement('span');
+  swatch.className = 'zone-color-swatch';
+  swatch.setAttribute('aria-hidden', 'true');
+  const hex = config.DISTRICT_COLORS[districtKey];
+  if (hex) {
+    swatch.style.background = hex;
+    swatch.setAttribute('data-zone-hex', hex);
+  } else {
+    swatch.classList.add('is-erase');
+  }
+  return swatch;
+}
+
 function el(id) {
   return document.getElementById(id);
+}
+
+// Persistent module-level staging state for 3-step .json / .dawah.json import workflow
+let stagedImportFile = null;
+let validatedImportScenario = null;
+
+export function getImportStagingState() {
+  return {
+    stagedImportFile,
+    validatedImportScenario,
+  };
+}
+
+function readStagedFileText(file) {
+  if (file && typeof file.text === 'function') {
+    return file.text();
+  }
+  return new Promise((resolve, reject) => {
+    if (typeof FileReader === 'undefined') {
+      reject(new Error('FileReader unavailable'));
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result ?? ''));
+    reader.onerror = () => reject(reader.error || new Error('Failed to read selected file.'));
+    reader.readAsText(file);
+  });
 }
 
 /**
@@ -142,7 +186,10 @@ export class GameUI {
     this.hubDeleteArmedId = null;
 
     // Custom Scenario Import / Export staging state
+    this.stagedImportFile = null;
+    this.validatedImportScenario = null;
     this.pendingImportedScenario = null;
+    this.importSourceMode = null; // 'file' | 'code' | null
     this.exportingScenario = null;
     this.exportShareCode = '';
 
@@ -171,9 +218,10 @@ export class GameUI {
       this.openScenariosModal(this._lastContext);
     });
     el('btn-mm-endless')?.addEventListener('click', () => {
-      if (this._lastContext && scenarios.isEndlessUnlocked(this._lastContext.progression)) {
-        this.cb.onStartScenario?.('endless', this.pickerDifficulty);
+      if (!this._lastContext || !scenarios.isEndlessUnlocked(this._lastContext.progression)) {
+        return;
       }
+      this.cb.onStartScenario?.('endless', this.pickerDifficulty);
     });
     el('btn-mm-guide')?.addEventListener('click', () => {
       if (this.cb.onStartTutorial) {
@@ -212,44 +260,55 @@ export class GameUI {
       this.openImportModal();
     });
 
-    // Import Scenario Modal (.dawah.json File & DAWAH1: Share Code)
+    // Import Scenario Modal (.dawah.json File & DAWAH1: Share Code — strict staged Choose -> Validate -> Play)
     el('btn-import-close')?.addEventListener('click', () => {
       el('import-scenario-modal')?.classList.add('hidden');
     });
     el('btn-import-choose-file')?.addEventListener('click', () => {
       el('input-import-file')?.click();
     });
-    el('input-import-file')?.addEventListener('change', async (e) => {
-      const file = e.target?.files?.[0];
-      if (!file) return;
-      const nameLbl = el('import-chosen-filename');
-      if (nameLbl) nameLbl.textContent = file.name || '';
-      try {
-        const text = await file.text();
-        await this._validateImportPayload('json', text);
-      } catch (err) {
-        this._showImportError(String(err?.message || err));
+    el('input-import-file')?.addEventListener('click', (e) => {
+      // Reset value ONLY on click (before OS picker opens) so re-selecting the same file fires change
+      if (e?.currentTarget) {
+        e.currentTarget.value = '';
       }
     });
-    el('btn-import-validate')?.addEventListener('click', async () => {
-      const codeEl = el('input-import-code');
-      const raw = (codeEl?.value || '').trim();
-      if (!raw) {
-        this._showImportError(i18n.t('io.importEmptyErr') || 'Paste a Share Code or select a .dawah.json file.');
-        return;
-      }
-      if (raw.startsWith('{')) {
-        this._validateImportPayload('json', raw);
+    el('input-import-file')?.addEventListener('change', (e) => {
+      // Stage ONLY — strictly NO auto-validation and NO clearing fileInput.value here!
+      const fileInput = e?.currentTarget || el('input-import-file');
+      const file = (fileInput?.files && fileInput.files[0]) || e?.target?.files?.[0] || null;
+      if (!file) return;
+      this.stageImportFile(file);
+    });
+    el('input-import-code')?.addEventListener('input', () => {
+      const codeRaw = (el('input-import-code')?.value || '').trim();
+      validatedImportScenario = null;
+      this.validatedImportScenario = null;
+      this.pendingImportedScenario = null;
+      const playBtn = el('btn-import-confirm');
+      if (playBtn) playBtn.disabled = true;
+      el('import-error-box')?.classList.add('hidden');
+
+      if (codeRaw.length > 0) {
+        this.importSourceMode = 'code';
+        const prevEl = el('import-preview-box');
+        if (prevEl) {
+          prevEl.classList.remove('io-valid-summary');
+          prevEl.classList.add('hidden');
+        }
+      } else if (stagedImportFile || this.stagedImportFile) {
+        this.importSourceMode = 'file';
+        this._renderStagedFileStatus(stagedImportFile || this.stagedImportFile);
       } else {
-        await this._validateImportPayload('code', raw);
+        this.importSourceMode = null;
+        el('import-preview-box')?.classList.add('hidden');
       }
+    });
+    el('btn-import-validate')?.addEventListener('click', () => {
+      return this.validateStagedImport();
     });
     el('btn-import-confirm')?.addEventListener('click', () => {
-      if (!this.pendingImportedScenario) return;
-      const imported = this.pendingImportedScenario;
-      this.pendingImportedScenario = null;
-      el('import-scenario-modal')?.classList.add('hidden');
-      this.cb.onImportScenario?.(imported);
+      this.playValidatedImport();
     });
 
     // Export / Share Scenario Modal
@@ -576,16 +635,16 @@ export class GameUI {
       }
     }
 
-    const doneCount = (progression?.completedScenarios || []).length;
     const endlessUnlocked = scenarios.isEndlessUnlocked(progression);
     const endlessBtn = el('btn-mm-endless');
     const endlessBadge = el('mm-endless-status');
     if (endlessBtn && endlessBadge) {
+      const readyText = i18n.t('menu.endlessReady');
+      const lockText = i18n.t('scenario.unlockEndless');
       endlessBtn.disabled = !endlessUnlocked;
       endlessBtn.classList.toggle('is-locked', !endlessUnlocked);
-      endlessBadge.textContent = endlessUnlocked
-        ? i18n.t('menu.endlessReady')
-        : i18n.t('menu.endlessProgress', { done: doneCount });
+      endlessBtn.title = endlessUnlocked ? readyText : lockText;
+      endlessBadge.textContent = endlessUnlocked ? readyText : lockText;
     }
   }
 
@@ -629,6 +688,16 @@ export class GameUI {
     listEl.innerHTML = '';
     for (const sc of scenarios.getAllScenarios()) {
       const unlocked = scenarios.isScenarioUnlocked(sc.id, progression);
+      const isEndless = sc.id === 'endless' || Boolean(sc.isEndless);
+      const prevNum = scenarios.getScenarioUnlockPrevNumber(sc.id);
+      const lockRequirementText = !unlocked
+        ? isEndless
+          ? i18n.t('scenario.unlockEndless')
+          : prevNum > 0
+            ? i18n.t('scenario.unlockPrev', { prev: i18n.formatNumber(prevNum) })
+            : i18n.t('scenario.lockedBadge')
+        : '';
+
       const completed = sc.isTutorial
         ? Boolean(progression?.tutorialCompleted)
         : (progression?.completedScenarios || []).includes(sc.id);
@@ -636,6 +705,9 @@ export class GameUI {
 
       const card = document.createElement('div');
       card.className = `scenario-card ${isActive ? 'is-active' : ''} ${!unlocked ? 'is-locked' : ''}`;
+      if (!unlocked && lockRequirementText) {
+        card.title = lockRequirementText;
+      }
 
       const top = document.createElement('div');
       top.className = 'scenario-card-top';
@@ -663,6 +735,7 @@ export class GameUI {
         const b = document.createElement('span');
         b.className = 'pill pill-err';
         b.textContent = i18n.t('scenario.lockedBadge');
+        if (lockRequirementText) b.title = lockRequirementText;
         badgeWrap.appendChild(b);
       }
       top.appendChild(badgeWrap);
@@ -691,12 +764,10 @@ export class GameUI {
       startBtn.type = 'button';
       startBtn.className = `pixel-btn ${unlocked ? 'pixel-btn-gold' : ''}`;
       startBtn.disabled = !unlocked;
-      const prevNum = scenarios.getScenarioUnlockPrevNumber(sc.id);
-      startBtn.textContent = unlocked
-        ? i18n.t('scenario.start')
-        : prevNum > 0
-          ? i18n.t('scenario.unlockPrev', { prev: i18n.formatNumber(prevNum) })
-          : i18n.t('scenario.lockedBadge');
+      startBtn.textContent = unlocked ? i18n.t('scenario.start') : lockRequirementText;
+      if (!unlocked && lockRequirementText) {
+        startBtn.title = lockRequirementText;
+      }
       startBtn.addEventListener('click', () => {
         if (!unlocked) return;
         el('scenarios-modal')?.classList.add('hidden');
@@ -704,7 +775,14 @@ export class GameUI {
       });
       btnRow.appendChild(startBtn);
 
-      card.append(top, brief, distLine, meta, btnRow);
+      if (!unlocked && lockRequirementText) {
+        const lockSub = document.createElement('div');
+        lockSub.className = 'confirm-meta scenario-lock-req';
+        lockSub.textContent = lockRequirementText;
+        card.append(top, brief, lockSub, distLine, meta, btnRow);
+      } else {
+        card.append(top, brief, distLine, meta, btnRow);
+      }
       listEl.appendChild(card);
     }
   }
@@ -1514,10 +1592,19 @@ export class GameUI {
     const tile = scene?.tiles?.[building.gy]?.[building.gx];
     const distKey = tile?.district || 'commercial_hub';
     const dTrust = simState?.districtTrust?.[distKey] ?? simState?.cityTrust ?? 0;
-    el('inspect-district').textContent = i18n.t('inspect.districtTrust', {
-      district: i18n.t(`district.${distKey}.name`),
-      trust: i18n.formatPercent(dTrust),
-    });
+    const distEl = el('inspect-district');
+    if (distEl) {
+      distEl.textContent = '';
+      const txt = i18n.t('inspect.districtTrust', {
+        district: i18n.t(`district.${distKey}.name`),
+        trust: i18n.formatPercent(dTrust),
+      });
+      if (typeof document !== 'undefined' && typeof document.createElement === 'function') {
+        distEl.append(createDistrictSwatch(distKey), document.createTextNode(txt));
+      } else {
+        distEl.textContent = txt;
+      }
+    }
 
     // Status pill
     const statusPill = el('inspect-status-pill');
@@ -2222,23 +2309,124 @@ export class GameUI {
   }
 
   openImportModal() {
+    stagedImportFile = null;
+    validatedImportScenario = null;
+    this.stagedImportFile = null;
+    this.validatedImportScenario = null;
     this.pendingImportedScenario = null;
+    this.importSourceMode = null;
+
     const fileInp = el('input-import-file');
     if (fileInp) fileInp.value = '';
     const nameLbl = el('import-chosen-filename');
     if (nameLbl) nameLbl.textContent = '';
     const codeInp = el('input-import-code');
     if (codeInp) codeInp.value = '';
-    el('import-preview-box')?.classList.add('hidden');
+    const prevEl = el('import-preview-box');
+    if (prevEl) {
+      prevEl.textContent = '';
+      prevEl.classList.remove('io-valid-summary');
+      prevEl.classList.add('hidden');
+    }
     el('import-error-box')?.classList.add('hidden');
+    const validateBtn = el('btn-import-validate');
+    if (validateBtn) validateBtn.disabled = false;
     const confirmBtn = el('btn-import-confirm');
     if (confirmBtn) confirmBtn.disabled = true;
     el('import-scenario-modal')?.classList.remove('hidden');
   }
 
-  _showImportError(msg) {
+  _renderStagedFileStatus(file) {
+    if (!file) return;
+    const filename = file.name || 'scenario.dawah.json';
+    const nameLbl = el('import-chosen-filename');
+    if (nameLbl) nameLbl.textContent = filename;
+    const prevEl = el('import-preview-box');
+    if (prevEl) {
+      prevEl.classList.remove('io-valid-summary');
+      prevEl.textContent = i18n.t('io.stagedFileStatus', { filename });
+      prevEl.classList.remove('hidden');
+    }
+  }
+
+  stageImportFile(file) {
+    if (!file) return null;
+    stagedImportFile = file;
+    validatedImportScenario = null;
+    this.stagedImportFile = file;
+    this.validatedImportScenario = null;
     this.pendingImportedScenario = null;
-    el('import-preview-box')?.classList.add('hidden');
+    this.importSourceMode = 'file';
+
+    el('import-error-box')?.classList.add('hidden');
+    this._renderStagedFileStatus(file);
+
+    const validateBtn = el('btn-import-validate');
+    if (validateBtn) validateBtn.disabled = false;
+    const playBtn = el('btn-import-confirm');
+    if (playBtn) playBtn.disabled = true;
+    return file;
+  }
+
+  async validateStagedImport() {
+    const codeEl = el('input-import-code');
+    const codeRaw = (codeEl?.value || '').trim();
+    const fileInp = el('input-import-file');
+    const file =
+      stagedImportFile ||
+      this.stagedImportFile ||
+      (fileInp?.files && fileInp.files[0]) ||
+      null;
+
+    // Share code validation path when user explicitly entered a Share Code (or no file is staged)
+    if (codeRaw && (this.importSourceMode === 'code' || !file)) {
+      if (codeRaw.startsWith('{')) {
+        return this._validateImportPayload('json', codeRaw);
+      }
+      return this._validateImportPayload('code', codeRaw);
+    }
+
+    if (!file) {
+      this._showImportError(i18n.t('io.chooseFileFirstErr'));
+      return { ok: false, scenario: null };
+    }
+
+    // Keep stagedImportFile persisted across repeated Validate clicks
+    stagedImportFile = file;
+    this.stagedImportFile = file;
+
+    try {
+      const text = await readStagedFileText(file);
+      return await this._validateImportPayload('json', text);
+    } catch (err) {
+      this._showImportError(String(err?.message || err));
+      return { ok: false, scenario: null };
+    }
+  }
+
+  playValidatedImport() {
+    const scenarioToPlay = this.validatedImportScenario || validatedImportScenario;
+    if (!scenarioToPlay) return false;
+    validatedImportScenario = null;
+    stagedImportFile = null;
+    this.validatedImportScenario = null;
+    this.pendingImportedScenario = null;
+    this.stagedImportFile = null;
+    this.importSourceMode = null;
+    el('import-scenario-modal')?.classList.add('hidden');
+    this.cb.onImportScenario?.(scenarioToPlay);
+    return true;
+  }
+
+  _showImportError(msg) {
+    validatedImportScenario = null;
+    this.validatedImportScenario = null;
+    this.pendingImportedScenario = null;
+    const prevEl = el('import-preview-box');
+    if (prevEl) {
+      prevEl.classList.remove('io-valid-summary');
+      prevEl.classList.add('hidden');
+    }
     const errEl = el('import-error-box');
     if (errEl) {
       errEl.textContent = msg;
@@ -2246,6 +2434,19 @@ export class GameUI {
     }
     const confirmBtn = el('btn-import-confirm');
     if (confirmBtn) confirmBtn.disabled = true;
+  }
+
+  _renderValidImportSummary(scenario) {
+    const prevEl = el('import-preview-box');
+    if (!prevEl || !scenario) return;
+    prevEl.classList.add('io-valid-summary');
+    prevEl.textContent = i18n.t('io.previewSummary', {
+      title: scenarios.getScenarioTitle(scenario, i18n.getLanguage(), i18n.t),
+      size: scenario.size,
+      goals: this._countScenarioGoals(scenario),
+      rules: (scenario.customRules || []).length,
+    });
+    prevEl.classList.remove('hidden');
   }
 
   async _validateImportPayload(kind, rawText) {
@@ -2259,23 +2460,17 @@ export class GameUI {
     if (!res || !res.ok || !res.scenario) {
       const msg = (res?.errors || ['Invalid scenario data']).join(' • ');
       this._showImportError(msg);
-      return;
+      return { ok: false, scenario: null, errors: res?.errors || ['Invalid scenario data'] };
     }
 
+    validatedImportScenario = res.scenario;
+    this.validatedImportScenario = res.scenario;
     this.pendingImportedScenario = res.scenario;
     el('import-error-box')?.classList.add('hidden');
-    const prevEl = el('import-preview-box');
-    if (prevEl) {
-      prevEl.textContent = i18n.t('io.previewSummary', {
-        title: scenarios.getScenarioTitle(res.scenario, i18n.getLanguage(), i18n.t),
-        size: res.scenario.size,
-        goals: this._countScenarioGoals(res.scenario),
-        rules: (res.scenario.customRules || []).length,
-      });
-      prevEl.classList.remove('hidden');
-    }
+    this._renderValidImportSummary(res.scenario);
     const confirmBtn = el('btn-import-confirm');
     if (confirmBtn) confirmBtn.disabled = false;
+    return { ok: true, scenario: res.scenario };
   }
 
   async openExportModal(scenario) {
@@ -2396,6 +2591,13 @@ export class GameUI {
     }
     if (!el('custom-hub-modal')?.classList.contains('hidden')) {
       this.renderCustomHubModal(this._lastContext);
+    }
+    if (!el('import-scenario-modal')?.classList.contains('hidden')) {
+      if (this.validatedImportScenario) {
+        this._renderValidImportSummary(this.validatedImportScenario);
+      } else if (this.stagedImportFile && el('import-error-box')?.classList.contains('hidden')) {
+        this._renderStagedFileStatus(this.stagedImportFile);
+      }
     }
     if (!el('settings-modal')?.classList.contains('hidden')) {
       this._syncSettingsModalControls(this._lastContext);

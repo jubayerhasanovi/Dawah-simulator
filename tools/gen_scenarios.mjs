@@ -1679,7 +1679,7 @@ function buildAllScenarios() {
   }
 
   // -------------------------------------------------------------------------
-  // Scenario 10 (GRAND FINALE): Medina of Bengal — The Complete Amanah (38x38)
+  // Scenario 10 (GRAND FINALE): Beacon of Bengal (বাংলার আলোকবর্তিকা) — The Complete Amanah (38x38)
   // -------------------------------------------------------------------------
   {
     const s = 38;

@@ -2,4 +2,4 @@ v2.5.0
 • Official Dawah gold-beveled isometric launcher, adaptive, PWA, and Play Store icons.
 • Matched static coastal sea palette (Day & Night) to coastal landmarks, seated nature sprites flush on terrain, and fixed 2:1 isometric canal border cross-sections.
 • Refined tactile 6px–8px rounded HUD cards and circular icon-only Build button.
-• Enabled production campaign progression (Scenarios 1–10) with Tutorial, Endless Sandbox, and Custom Builder ready from launch.
+• Enabled campaign progression (Scenarios 1–10, unlocking Endless Khidmah after Scenario 10) with Tutorial & Custom Builder ready from launch.

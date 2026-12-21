@@ -21,19 +21,12 @@
       <div class="menu-card pixel-panel menu-landscape-grid">
         <!-- Left Column (~44%): Geometric Crest, Title, Subtitle, Version & Lang Toggle -->
         <div class="menu-col-brand">
-          <!-- Strictly zero-tasweer geometric emerald-gold 8-point Islamic star crest -->
-          <svg class="menu-emblem" viewBox="0 0 80 80" width="76" height="76" aria-hidden="true">
-            <rect x="4" y="4" width="72" height="72" fill="#0b3b2c" stroke="#f4c553" stroke-width="2.5" />
-            <rect x="10" y="10" width="60" height="60" fill="none" stroke="#24946c" stroke-width="1.5" />
-            <rect x="23" y="23" width="34" height="34" fill="none" stroke="#f4c553" stroke-width="2" />
-            <rect x="23" y="23" width="34" height="34" transform="rotate(45 40 40)" fill="none" stroke="#f4c553" stroke-width="2" />
-            <polygon points="40,18 46,34 62,40 46,46 40,62 34,46 18,40 34,34" fill="#156247" stroke="#f2e4c9" stroke-width="1.2" />
-            <circle cx="40" cy="40" r="6.5" fill="#f4c553" />
-          </svg>
+          <!-- Official cropped Dawah app icon (aspect-locked 1:1) -->
+          <img src="assets/app-icon.png" alt="Dawah" class="menu-emblem">
           <h1 class="menu-title" data-i18n="app.title">Dawah</h1>
           <p class="menu-sub" data-i18n="app.subtitle">16-Bit Halal Community &amp; Waqf Strategy</p>
           <div class="menu-brand-meta">
-            <span class="menu-version-tag pill pill-ok" data-i18n="app.versionTag">v2.5.0</span>
+            <span class="menu-version-tag pill pill-ok" data-i18n="app.versionTag">v2.5.1</span>
             <button type="button" id="btn-menu-lang" class="pixel-btn pixel-btn-gold menu-lang-btn" aria-label="Toggle Language and Currency">
               <span data-i18n="app.langToggleLabel">EN/$ | বাংলা/৳</span>
             </button>
@@ -55,9 +48,9 @@
             <span class="menu-btn-main" data-i18n="menu.customHub">Custom Scenarios &amp; Builder</span>
           </button>
 
-          <button type="button" id="btn-mm-endless" class="pixel-btn menu-btn">
-            <span class="menu-btn-main" data-i18n="menu.endless">Endless Sandbox</span>
-            <span id="mm-endless-status" class="menu-btn-sub" data-i18n="menu.endlessReady">Unlocked — Ready to Play</span>
+          <button type="button" id="btn-mm-endless" class="pixel-btn menu-btn is-locked" disabled>
+            <span class="menu-btn-main" data-i18n="menu.endless">Endless Khidmah</span>
+            <span id="mm-endless-status" class="menu-btn-sub">Complete Scenario 10 to unlock Endless Khidmah</span>
           </button>
 
           <button type="button" id="btn-mm-guide" class="pixel-btn menu-btn">
@@ -74,7 +67,7 @@
 
           <a id="link-download-apk" class="apk-download-link menu-span-2" href="./downloads/islamic-dawah-tycoon.apk" download="islamic-dawah-tycoon.apk">
             <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M7 2 H9 V8 H12 L8 12 L4 8 H7 Z" fill="currentColor"/><rect x="3" y="13" width="10" height="2" fill="currentColor"/></svg>
-            <span data-i18n="menu.downloadApk">Download Android APK (v2.5.0)</span>
+            <span data-i18n="menu.downloadApk">Download Android APK (v2.5.1)</span>
           </a>
         </div>
       </div>
@@ -443,7 +436,7 @@
         <div id="guide-apk-wrap" class="modal-actions">
           <a id="guide-download-apk" class="apk-download-link" href="./downloads/islamic-dawah-tycoon.apk" download="islamic-dawah-tycoon.apk">
             <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M7 2 H9 V8 H12 L8 12 L4 8 H7 Z" fill="currentColor"/><rect x="3" y="13" width="10" height="2" fill="currentColor"/></svg>
-            <span data-i18n="menu.downloadApk">Download Android APK (v2.5.0)</span>
+            <span data-i18n="menu.downloadApk">Download Android APK (v2.5.1)</span>
           </a>
         </div>
       </div>
@@ -550,7 +543,7 @@
           <h2 id="credits-modal-title" data-i18n="credits.title">Credits &amp; Transparency</h2>
           <button type="button" id="btn-credits-close" class="pixel-btn" data-i18n="menu.close">Close</button>
         </div>
-        <div class="menu-version-tag" data-i18n="app.versionTag">v2.5.0</div>
+        <div class="menu-version-tag" data-i18n="app.versionTag">v2.5.1</div>
 
         <div class="credits-divider" aria-hidden="true">
           <span class="credits-line"></span>
@@ -674,8 +667,8 @@
         <div id="import-preview-box" class="currency-demo hidden"></div>
         <div id="import-error-box" class="io-error hidden"></div>
         <div class="modal-actions">
-          <button type="button" id="btn-import-validate" class="pixel-btn" data-i18n="io.validateBtn">Validate &amp; Preview</button>
-          <button type="button" id="btn-import-confirm" class="pixel-btn pixel-btn-gold" disabled data-i18n="io.confirmImport">Import Scenario</button>
+          <button type="button" id="btn-import-validate" class="pixel-btn pixel-btn-emerald" data-i18n="io.validateBtn">Validate</button>
+          <button type="button" id="btn-import-confirm" class="pixel-btn pixel-btn-gold" disabled data-i18n="io.playBtn">Play</button>
         </div>
       </div>
     </div>
@@ -731,12 +724,7 @@
     <!-- Loading Overlay -->
     <div id="loading-overlay" role="status" aria-live="polite">
       <div class="loading-card pixel-panel">
-        <svg class="loading-emblem" viewBox="0 0 48 48" width="56" height="56" aria-hidden="true">
-          <rect x="4" y="4" width="40" height="40" fill="#156247" stroke="#f4c553" stroke-width="2" />
-          <polygon points="24,8 28,16 37,16 30,21 32,30 24,25 16,30 18,21 11,16 20,16" fill="none" stroke="#f4c553" stroke-width="1.5" />
-          <path d="M16 38 L16 26 Q24 18 32 26 L32 38 Z" fill="#f2e4c9" />
-          <path d="M21 38 L21 30 Q24 27 27 30 L27 38 Z" fill="#0b3b2c" />
-        </svg>
+        <img src="assets/app-icon.png" alt="Dawah" class="loading-app-icon">
         <h2 data-i18n="app.title">Dawah</h2>
         <p class="loading-sub" data-i18n="app.subtitle">16-Bit Halal Community &amp; Waqf Strategy</p>
 

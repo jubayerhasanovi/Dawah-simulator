@@ -15,15 +15,17 @@
 
 import {
   DEFAULT_RESOLUTION_MODE,
-  DEFAULT_ZOOM_INDEX,
+  DEFAULT_ZOOM,
   DISTRICT_COLORS,
+  DISTRICT_OVERLAY_ALPHA,
   FACING_DIRECTIONS,
   FRAME_INDEX,
   getResolutionTileMetrics,
   LANGUAGES,
+  MAX_ZOOM,
+  MIN_ZOOM,
   PALETTE,
   RESOLUTION_MODES,
-  ZOOM_LEVELS,
 } from './config.js';
 import { getManifest, isAssetsLoaded, getSpriteImage } from './assets.js';
 import { getLanguage, t } from './i18n.js';
@@ -156,9 +158,16 @@ export function gridToWorld(gx, gy, mode = getTileResolutionMode()) {
  */
 export function worldToGrid(wx, wy, mode = getTileResolutionMode()) {
   const { halfW, halfH } = getResolutionTileMetrics(mode);
-  const gx = Math.floor((wx / halfW + wy / halfH) / 2);
-  const gy = Math.floor((wy / halfH - wx / halfW) / 2);
+  const EPS = 1e-9;
+  const gx = Math.floor((wx / halfW + wy / halfH) / 2 + EPS);
+  const gy = Math.floor((wy / halfH - wx / halfW) / 2 + EPS);
   return { gx, gy };
+}
+
+export function clampZoom(zoom, minZoom = MIN_ZOOM, maxZoom = MAX_ZOOM) {
+  const n = Number(zoom);
+  if (!Number.isFinite(n)) return DEFAULT_ZOOM;
+  return Math.max(minZoom, Math.min(maxZoom, n));
 }
 
 /**
@@ -303,11 +312,16 @@ export class IsometricRenderer {
         : DEFAULT_RESOLUTION_MODE;
     this.tileMetrics = getResolutionTileMetrics(this.resolutionMode);
 
+    const initialZoom = clampZoom(options.zoom ?? DEFAULT_ZOOM, MIN_ZOOM, MAX_ZOOM);
     this.camera = {
       x: 0,
       y: 0,
-      zoomIndex: options.zoomIndex ?? DEFAULT_ZOOM_INDEX,
-      zoom: ZOOM_LEVELS[options.zoomIndex ?? DEFAULT_ZOOM_INDEX],
+      zoom: initialZoom,
+      targetZoom: initialZoom,
+      zoomAnchorX: null,
+      zoomAnchorY: null,
+      minZoom: MIN_ZOOM,
+      maxZoom: MAX_ZOOM,
       viewWidth: 800,
       viewHeight: 600,
       dpr: 1,
@@ -1151,31 +1165,113 @@ export class IsometricRenderer {
     if (this.camera.y > maxY) this.camera.y = maxY;
   }
 
-  setZoomIndex(nextIndex, anchorScreenX, anchorScreenY) {
-    const clampedIdx = Math.max(0, Math.min(ZOOM_LEVELS.length - 1, nextIndex));
-    if (clampedIdx === this.camera.zoomIndex) return false;
-
+  screenToWorld(sx, sy) {
+    if (sx && typeof sx === 'object') {
+      sy = sx.y;
+      sx = sx.x;
+    }
+    const effZoom = this.getEffectiveZoom();
     const screenW = this.app?.screen?.width || this.camera.viewWidth;
     const screenH = this.app?.screen?.height || this.camera.viewHeight;
-    const ax = anchorScreenX ?? screenW / 2;
-    const ay = anchorScreenY ?? screenH / 2;
+    return {
+      x: this.camera.x + (sx - screenW / 2) / effZoom,
+      y: this.camera.y + (sy - screenH / 2) / effZoom,
+    };
+  }
 
+  setZoom(nextZoom, anchorScreenX, anchorScreenY, { syncTarget = true } = {}) {
+    const clamped = clampZoom(nextZoom, this.camera.minZoom, this.camera.maxZoom);
+    const screenW = this.app?.screen?.width || this.camera.viewWidth;
+    const screenH = this.app?.screen?.height || this.camera.viewHeight;
+    const ax = Number.isFinite(anchorScreenX) ? anchorScreenX : screenW / 2;
+    const ay = Number.isFinite(anchorScreenY) ? anchorScreenY : screenH / 2;
+
+    const prevZoom = this.camera.zoom;
     const effBefore = this.getEffectiveZoom();
     const worldBeforeX = this.camera.x + (ax - screenW / 2) / effBefore;
     const worldBeforeY = this.camera.y + (ay - screenH / 2) / effBefore;
 
-    this.camera.zoomIndex = clampedIdx;
-    this.camera.zoom = ZOOM_LEVELS[clampedIdx];
+    this.camera.zoom = clamped;
+    if (syncTarget) {
+      this.camera.targetZoom = clamped;
+      this.camera.zoomAnchorX = ax;
+      this.camera.zoomAnchorY = ay;
+    }
 
     const effAfter = this.getEffectiveZoom();
     this.camera.x = worldBeforeX - (ax - screenW / 2) / effAfter;
     this.camera.y = worldBeforeY - (ay - screenH / 2) / effAfter;
     this.clampCamera();
+    return Math.abs(clamped - prevZoom) > 1e-7;
+  }
+
+  setTargetZoom(nextTargetZoom, anchorScreenX, anchorScreenY) {
+    const screenW = this.app?.screen?.width || this.camera.viewWidth;
+    const screenH = this.app?.screen?.height || this.camera.viewHeight;
+    const clamped = clampZoom(nextTargetZoom, this.camera.minZoom, this.camera.maxZoom);
+    const prevTarget = this.camera.targetZoom;
+    this.camera.targetZoom = clamped;
+    this.camera.zoomAnchorX = Number.isFinite(anchorScreenX) ? anchorScreenX : screenW / 2;
+    this.camera.zoomAnchorY = Number.isFinite(anchorScreenY) ? anchorScreenY : screenH / 2;
+    return Math.abs(clamped - prevTarget) > 1e-7 || Math.abs(clamped - this.camera.zoom) >= 0.0005;
+  }
+
+  zoomByFactor(factor, anchorScreenX, anchorScreenY) {
+    if (!Number.isFinite(factor) || factor <= 0) return false;
+    return this.setTargetZoom(this.camera.targetZoom * factor, anchorScreenX, anchorScreenY);
+  }
+
+  applyPinchFocalZoom(nextZoom, midScreenX, midScreenY, anchorWorld) {
+    const clamped = clampZoom(nextZoom, this.camera.minZoom, this.camera.maxZoom);
+    const screenW = this.app?.screen?.width || this.camera.viewWidth;
+    const screenH = this.app?.screen?.height || this.camera.viewHeight;
+    const mx = Number.isFinite(midScreenX) ? midScreenX : screenW / 2;
+    const my = Number.isFinite(midScreenY) ? midScreenY : screenH / 2;
+
+    this.camera.zoom = clamped;
+    this.camera.targetZoom = clamped;
+    this.camera.zoomAnchorX = mx;
+    this.camera.zoomAnchorY = my;
+
+    const effAfter = this.getEffectiveZoom();
+    let clampedEdge = false;
+    if (anchorWorld && Number.isFinite(anchorWorld.x) && Number.isFinite(anchorWorld.y)) {
+      const desiredX = anchorWorld.x - (mx - screenW / 2) / effAfter;
+      const desiredY = anchorWorld.y - (my - screenH / 2) / effAfter;
+      this.camera.x = desiredX;
+      this.camera.y = desiredY;
+      this.clampCamera();
+      clampedEdge =
+        Math.abs(this.camera.x - desiredX) > 1e-4 ||
+        Math.abs(this.camera.y - desiredY) > 1e-4;
+    } else {
+      this.clampCamera();
+    }
+    return { zoom: clamped, clampedEdge };
+  }
+
+  updateZoomSmoothing(dtSeconds = 1 / 60) {
+    const cur = this.camera.zoom;
+    const target = clampZoom(this.camera.targetZoom, this.camera.minZoom, this.camera.maxZoom);
+    const diff = target - cur;
+    if (Math.abs(diff) < 0.0005) {
+      if (cur !== target) {
+        this.setZoom(target, this.camera.zoomAnchorX, this.camera.zoomAnchorY, { syncTarget: true });
+      }
+      return false;
+    }
+    const dt = Math.min(0.1, Math.max(0.0005, Number(dtSeconds) || 1 / 60));
+    const alpha = 1 - Math.exp(-20 * dt);
+    const nextZoom = cur + diff * alpha;
+    this.setZoom(nextZoom, this.camera.zoomAnchorX, this.camera.zoomAnchorY, { syncTarget: false });
+    if (Math.abs(target - this.camera.zoom) < 0.0005) {
+      this.setZoom(target, this.camera.zoomAnchorX, this.camera.zoomAnchorY, { syncTarget: true });
+    }
     return true;
   }
 
-  stepZoom(delta, anchorScreenX, anchorScreenY) {
-    return this.setZoomIndex(this.camera.zoomIndex + delta, anchorScreenX, anchorScreenY);
+  resetZoom() {
+    return this.setZoom(DEFAULT_ZOOM);
   }
 
   gridToScreen(gx, gy) {
@@ -1190,6 +1286,10 @@ export class IsometricRenderer {
   }
 
   screenToGrid(sx, sy) {
+    if (sx && typeof sx === 'object') {
+      sy = sx.y;
+      sx = sx.x;
+    }
     const effZoom = this.getEffectiveZoom();
     const screenW = this.app?.screen?.width || this.camera.viewWidth;
     const screenH = this.app?.screen?.height || this.camera.viewHeight;
@@ -1941,7 +2041,7 @@ export class IsometricRenderer {
         if (!tile.district || tile.terrain === 'road' || tile.terrain === 'water' || tile.terrain === 'sea') continue;
         const cStr = DISTRICT_COLORS[tile.district];
         if (!cStr) continue;
-        const { color, alpha } = parseColorAlpha(cStr, 0xffffff, 0.25);
+        const { color, alpha } = parseColorAlpha(cStr, 0xffffff, DISTRICT_OVERLAY_ALPHA);
         const sp = new PIXI.Sprite(diamondTex);
         const pos = gridToWorld(gx, gy, this.resolutionMode);
         sp.position.set(Math.round(pos.x - halfW), Math.round(pos.y));
@@ -2372,13 +2472,16 @@ export class IsometricRenderer {
 
     const mapW = scene.width;
     const mapH = scene.height;
+    const isZoomEasing = this.updateZoomSmoothing(dtSec);
     const effZoom = this.getEffectiveZoom();
     const { tileW, tileH, halfW, halfH, scale } = this.tileMetrics;
     const waterFrame = Math.floor(this._waterClockSec / 0.7) % 2;
 
-    // Pixel-snapped camera transform in CSS screen pixels (not double-multiplied by devicePixelRatio)
-    const snapTx = Math.round((screenW / 2 - this.camera.x * effZoom) * dpr) / dpr;
-    const snapTy = Math.round((screenH / 2 - this.camera.y * effZoom) * dpr) / dpr;
+    // Smooth focal-point camera transform while easing zoom; device-pixel snapped when settled
+    const rawTx = screenW / 2 - this.camera.x * effZoom;
+    const rawTy = screenH / 2 - this.camera.y * effZoom;
+    const snapTx = isZoomEasing ? rawTx : Math.round(rawTx * dpr) / dpr;
+    const snapTy = isZoomEasing ? rawTy : Math.round(rawTy * dpr) / dpr;
     this.worldContainer.position.set(snapTx, snapTy);
     this.worldContainer.scale.set(effZoom);
 

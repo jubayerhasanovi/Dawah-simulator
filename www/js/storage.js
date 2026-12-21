@@ -174,7 +174,7 @@ export function getDefaultProgression() {
   return {
     version: SAVE_SCHEMA_VERSION,
     completedScenarios: [],
-    endlessUnlocked: true,
+    endlessUnlocked: false,
     tutorialCompleted: false,
     firstLaunchSeen: false,
   };
@@ -198,7 +198,7 @@ export function loadProgression(backend = null) {
   const next = {
     version: SAVE_SCHEMA_VERSION,
     completedScenarios: completed,
-    endlessUnlocked: true,
+    endlessUnlocked: false,
     tutorialCompleted: Boolean(parsed.tutorialCompleted),
     firstLaunchSeen: Boolean(parsed.firstLaunchSeen),
   };
@@ -218,7 +218,7 @@ export function saveProgression(progression, backend = null) {
   const next = {
     version: SAVE_SCHEMA_VERSION,
     completedScenarios: completed,
-    endlessUnlocked: true,
+    endlessUnlocked: false,
     tutorialCompleted: Boolean(progression?.tutorialCompleted),
     firstLaunchSeen: Boolean(progression?.firstLaunchSeen),
   };
@@ -338,7 +338,7 @@ export function serializeGameState({
       ? {
           x: camera.x,
           y: camera.y,
-          zoomIndex: camera.zoomIndex,
+          zoom: camera.zoom,
           resolutionMode: camera.resolutionMode || DEFAULT_RESOLUTION_MODE,
         }
       : null,

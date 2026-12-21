@@ -3,7 +3,7 @@
  * Pure ES6 module — zero side effects, zero audio, strict 71-sprite dual-resolution catalog.
  */
 
-export const GAME_VERSION = '2.5.0';
+export const GAME_VERSION = '2.5.1';
 export const ALLOW_DEV_UNLOCK_ALL = false;
 export const STORAGE_KEY_PREFIX = 'icdt_v1_';
 
@@ -384,15 +384,18 @@ export const GRAND_MASJID_IKHLAS_COST = 6250;
 export const DAWAH_MIN_TRUST = 25;
 export const QARD_MATURITY_DAYS = 10;
 
-export const ZOOM_LEVELS = Object.freeze([0.5, 0.75, 1.0, 1.5, 2.0]);
-export const DEFAULT_ZOOM_INDEX = 2;
+export const MIN_ZOOM = 0.45;
+export const MAX_ZOOM = 2.5;
+export const DEFAULT_ZOOM = 1.0;
+
+export const DISTRICT_OVERLAY_ALPHA = 0.34;
 
 export const DISTRICT_COLORS = Object.freeze({
-  commercial_hub: 'rgba(244, 197, 83, 0.24)',
-  low_income_residential: 'rgba(230, 138, 72, 0.24)',
-  university_quarter: 'rgba(84, 168, 224, 0.24)',
-  quiet_suburbs: 'rgba(110, 186, 128, 0.24)',
-  high_skepticism: 'rgba(204, 92, 118, 0.24)',
+  commercial_hub: '#f5b041',
+  low_income_residential: '#eb6b34',
+  university_quarter: '#38bdf8',
+  quiet_suburbs: '#a78bfa',
+  high_skepticism: '#f43f5e',
 });
 
 export const FACING_DIRECTIONS = Object.freeze({
