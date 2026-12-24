@@ -1,11 +1,11 @@
 {
   "name": "islamic-dawah-tycoon",
-  "version": "2.5.1",
+  "version": "2.6.0",
   "private": true,
   "description": "Dawah — 16-Bit Halal Islamic Community, Masjid & Waqf Strategy Simulation",
   "type": "module",
   "scripts": {
-    "serve": "python3 -m http.server 3000 --bind 0.0.0.0 --directory www",
+    "serve": "python3 tools/serve_preview.py",
     "audit:game": "node tools/audit_all.mjs",
     "cap:sync": "npx cap sync android"
   },

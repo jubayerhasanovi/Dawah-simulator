@@ -766,7 +766,9 @@ export class SimulationEngine {
     const deltaPop = rates.dailyPopularity * dtDays;
     const deltaIkhlas = rates.dailyIkhlasDelta * dtDays;
 
-    this.state.funds = Math.round((this.state.funds + deltaFunds) * 100) / 100;
+    if (!this.state.unlimitedFunds || deltaFunds > 0) {
+      this.state.funds = Math.round((this.state.funds + deltaFunds) * 100) / 100;
+    }
     this.state.popularity = Math.max(0, Math.round(this.state.popularity + deltaPop));
     this.state.ikhlas = clamp(
       Math.round((this.state.ikhlas + deltaIkhlas) * 10) / 10,

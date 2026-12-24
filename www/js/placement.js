@@ -924,11 +924,12 @@ export function purchaseUpgrade(building, upgradeId, simState, { bankFrozen = fa
   }
 
   const cost = upgrade.cost || 0;
-  if ((simState.funds || 0) < cost) {
-    return { ok: false, reason: 'insufficient_funds', needed: cost };
+  if (!simState.unlimitedFunds) {
+    if ((simState.funds || 0) < cost) {
+      return { ok: false, reason: 'insufficient_funds', needed: cost };
+    }
+    simState.funds = Math.round(((simState.funds || 0) - cost) * 100) / 100;
   }
-
-  simState.funds = Math.round(((simState.funds || 0) - cost) * 100) / 100;
   if (!Array.isArray(building.upgradesPurchased)) {
     building.upgradesPurchased = [];
   }

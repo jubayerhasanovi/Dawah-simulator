@@ -4,7 +4,7 @@
  * for instant offline Android & PC play. Strictly zero audio assets.
  */
 
-const CACHE_NAME = 'icdt-pwa-v2.5.1';
+const CACHE_NAME = 'icdt-pwa-v2.6.0';
 
 const PRECACHE_ASSETS = [
   './',
@@ -23,6 +23,7 @@ const PRECACHE_ASSETS = [
   './js/calendar.js',
   './js/config.js',
   './js/editor.js',
+  './js/haptics.js',
   './js/i18n.js',
   './js/input.js',
   './js/main.js',

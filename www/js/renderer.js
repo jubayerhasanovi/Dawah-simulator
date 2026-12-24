@@ -1,10 +1,11 @@
 /**
  * PixiJS v8 WebGL Dual-Resolution 2:1 Isometric GPU Renderer
- * for Dawah v2.4.1.
+ * for Dawah v2.6.0.
  *
  * Features:
  *  - Strictly PixiJS v8 APIs with nearest-neighbor pixel-art filtering
  *  - Shared TextureSource slicing for all 71 dual-res sprites (59 4-frame + 12 2-frame)
+ *  - Smooth keyframed Day <-> Night sprite crossfade (zero translucent ghosting, zero extra full-night draw work)
  *  - 8x8 chunked static terrain containers of batched PIXI.Sprites (zero blank-bake risk)
  *  - 4-corner isometric viewport frustum culling (safe fallback if canvas is 0x0 or NaN)
  *  - Cached topological depth sorting (re-sorts only when entity membership/positions change)
@@ -113,6 +114,328 @@ function hashStep(h, v) {
   return x | 0;
 }
 
+// Subtle luminance floor so Day sprites & roofs stay crisp and readable through sunset & deep dusk
+export const DAY_SPRITE_LUMINANCE_FLOOR = 0.82;
+
+function clamp01(v) {
+  if (!Number.isFinite(v)) return 0;
+  return v < 0 ? 0 : v > 1 ? 1 : v;
+}
+
+function wrapCycle01(v) {
+  if (!Number.isFinite(v)) return 0;
+  const m = v % 1;
+  return m < 0 ? m + 1 : m;
+}
+
+function smoothstep01(t) {
+  const c = clamp01(t);
+  return c * c * (3 - 2 * c);
+}
+
+function lerpNum(a, b, t) {
+  return a + (b - a) * t;
+}
+
+function lerpRgb(c0, c1, t) {
+  return [
+    Math.round(lerpNum(c0[0], c1[0], t)),
+    Math.round(lerpNum(c0[1], c1[1], t)),
+    Math.round(lerpNum(c0[2], c1[2], t)),
+  ];
+}
+
+function rgbToHexInt(rgb) {
+  return ((rgb[0] & 0xff) << 16) | ((rgb[1] & 0xff) << 8) | (rgb[2] & 0xff);
+}
+
+function rgbToCss(rgb) {
+  return `rgb(${rgb[0]}, ${rgb[1]}, ${rgb[2]})`;
+}
+
+/**
+ * Enforce a minimum Rec.709 relative luminance floor on normalized [0..1] RGB tint
+ * multipliers so roofs, domes, and structures remain clearly readable through sunset/dusk.
+ */
+export function applyLuminanceFloor(
+  rNorm,
+  gNorm,
+  bNorm,
+  minLuminance = DAY_SPRITE_LUMINANCE_FLOOR,
+  minChannel = 0.78
+) {
+  let r = Math.max(minChannel, clamp01(rNorm));
+  let g = Math.max(minChannel, clamp01(gNorm));
+  let b = Math.max(minChannel, clamp01(bNorm));
+  let lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  if (lum < minLuminance) {
+    const lift = clamp01((minLuminance - lum) / Math.max(1e-6, 1 - lum));
+    r = lerpNum(r, 1, lift);
+    g = lerpNum(g, 1, lift);
+    b = lerpNum(b, 1, lift);
+    lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  }
+  const rgb = [Math.round(r * 255), Math.round(g * 255), Math.round(b * 255)];
+  return {
+    r: rgb[0],
+    g: rgb[1],
+    b: rgb[2],
+    hex: rgbToHexInt(rgb),
+    luminance: lum,
+  };
+}
+
+/**
+ * Periodic full-day sky gradient keyframes across u in [0, 1]:
+ *  - [0.00..0.24]: Day (serene emerald-teal daylight)
+ *  - [0.26..0.41]: Warm amber / burnt-orange Sunset (Day sprites active)
+ *  - [0.42..0.50): Deep Dusk twilight (Day sprites active with luminance floor)
+ *  - [0.50..0.80]: Deep starlit Night (Night / lit-window frames & streetlamps active)
+ *  - [0.82..0.95]: Pale Dawn (misty slate -> pearlescent rose-ivory horizon)
+ *  - [0.95..1.00]: Smooth return to crisp Morning Day (matches u = 0.00)
+ */
+export const SKY_CYCLE_KEYFRAMES = Object.freeze([
+  {
+    u: 0.00,
+    zenith: [31, 51, 48],
+    upperMid: [40, 64, 59],
+    lowerMid: [47, 74, 67],
+    horizon: [27, 45, 42],
+    sunRgb: [220, 234, 208],
+    sunAlpha: 0.15,
+    sunY: 0.14,
+    atmoRgb: [244, 214, 156],
+    atmoAlpha: 0.00,
+    tintNorm: [1.00, 1.00, 1.00],
+    rimRgb: [255, 255, 255],
+  },
+  {
+    u: 0.24,
+    zenith: [32, 53, 52],
+    upperMid: [43, 68, 64],
+    lowerMid: [55, 81, 72],
+    horizon: [40, 56, 48],
+    sunRgb: [242, 222, 174],
+    sunAlpha: 0.17,
+    sunY: 0.17,
+    atmoRgb: [244, 197, 83],
+    atmoAlpha: 0.015,
+    tintNorm: [1.00, 0.99, 0.96],
+    rimRgb: [250, 244, 230],
+  },
+  {
+    u: 0.34,
+    zenith: [36, 48, 68],
+    upperMid: [92, 66, 70],
+    lowerMid: [184, 102, 50],
+    horizon: [226, 140, 56],
+    sunRgb: [255, 158, 61],
+    sunAlpha: 0.26,
+    sunY: 0.30,
+    atmoRgb: [224, 132, 52],
+    atmoAlpha: 0.075,
+    tintNorm: [1.00, 0.94, 0.86],
+    rimRgb: [245, 192, 138],
+  },
+  {
+    u: 0.41,
+    zenith: [24, 34, 56],
+    upperMid: [64, 47, 72],
+    lowerMid: [140, 72, 52],
+    horizon: [182, 92, 50],
+    sunRgb: [240, 116, 48],
+    sunAlpha: 0.20,
+    sunY: 0.38,
+    atmoRgb: [184, 92, 56],
+    atmoAlpha: 0.09,
+    tintNorm: [0.97, 0.90, 0.85],
+    rimRgb: [216, 160, 132],
+  },
+  {
+    u: 0.47,
+    zenith: [14, 22, 41],
+    upperMid: [28, 38, 64],
+    lowerMid: [52, 43, 70],
+    horizon: [76, 51, 66],
+    sunRgb: [201, 100, 59],
+    sunAlpha: 0.08,
+    sunY: 0.44,
+    atmoRgb: [29, 34, 59],
+    atmoAlpha: 0.11,
+    tintNorm: [0.87, 0.87, 0.92],
+    rimRgb: [176, 168, 196],
+  },
+  {
+    u: 0.51,
+    zenith: [9, 16, 32],
+    upperMid: [16, 28, 52],
+    lowerMid: [20, 33, 59],
+    horizon: [19, 27, 48],
+    sunRgb: [138, 164, 200],
+    sunAlpha: 0.01,
+    sunY: 0.46,
+    atmoRgb: [10, 18, 38],
+    atmoAlpha: 0.155,
+    tintNorm: [0.86, 0.87, 0.93],
+    rimRgb: [215, 224, 245],
+  },
+  {
+    u: 0.60,
+    zenith: [8, 14, 28],
+    upperMid: [14, 24, 46],
+    lowerMid: [17, 29, 54],
+    horizon: [9, 17, 34],
+    sunRgb: [138, 164, 200],
+    sunAlpha: 0.00,
+    sunY: 0.44,
+    atmoRgb: [10, 18, 38],
+    atmoAlpha: 0.175,
+    tintNorm: [0.86, 0.87, 0.93],
+    rimRgb: [255, 255, 255],
+  },
+  {
+    u: 0.78,
+    zenith: [8, 14, 28],
+    upperMid: [14, 24, 46],
+    lowerMid: [18, 30, 55],
+    horizon: [11, 20, 38],
+    sunRgb: [150, 176, 210],
+    sunAlpha: 0.00,
+    sunY: 0.40,
+    atmoRgb: [10, 18, 38],
+    atmoAlpha: 0.17,
+    tintNorm: [0.86, 0.87, 0.93],
+    rimRgb: [248, 250, 255],
+  },
+  {
+    u: 0.85,
+    zenith: [15, 27, 43],
+    upperMid: [27, 46, 66],
+    lowerMid: [48, 70, 86],
+    horizon: [78, 89, 96],
+    sunRgb: [217, 197, 178],
+    sunAlpha: 0.09,
+    sunY: 0.33,
+    atmoRgb: [28, 46, 66],
+    atmoAlpha: 0.105,
+    tintNorm: [0.93, 0.95, 0.98],
+    rimRgb: [226, 232, 238],
+  },
+  {
+    u: 0.92,
+    zenith: [24, 44, 50],
+    upperMid: [44, 70, 74],
+    lowerMid: [82, 108, 102],
+    horizon: [134, 136, 118],
+    sunRgb: [244, 224, 196],
+    sunAlpha: 0.18,
+    sunY: 0.22,
+    atmoRgb: [152, 172, 164],
+    atmoAlpha: 0.045,
+    tintNorm: [0.97, 0.98, 0.99],
+    rimRgb: [236, 238, 228],
+  },
+  {
+    u: 1.00,
+    zenith: [31, 51, 48],
+    upperMid: [40, 64, 59],
+    lowerMid: [47, 74, 67],
+    horizon: [27, 45, 42],
+    sunRgb: [220, 234, 208],
+    sunAlpha: 0.15,
+    sunY: 0.14,
+    atmoRgb: [244, 214, 156],
+    atmoAlpha: 0.00,
+    tintNorm: [1.00, 1.00, 1.00],
+    rimRgb: [255, 255, 255],
+  },
+]);
+
+/**
+ * Continuous smoothstep Day <-> Night sprite crossfade factor across u in [0, 1):
+ *  - [0.00..0.42): 0.0 (Day and early golden sunset)
+ *  - [0.42..0.53): smoothstep 0.0 -> 1.0 across late dusk into Night (crosses u = 0.50 seamlessly)
+ *  - [0.53..0.80): 1.0 (full Night)
+ *  - [0.80..0.93): smoothstep 1.0 -> 0.0 across pre-dawn into Morning
+ *  - [0.93..1.00): 0.0 (Morning)
+ */
+export function computeNightBlend(cycleProgress = 0) {
+  const u = wrapCycle01(cycleProgress);
+  if (u < 0.42 || u >= 0.93) return 0.0;
+  if (u < 0.53) return smoothstep01((u - 0.42) / 0.11);
+  if (u < 0.80) return 1.0;
+  return 1.0 - smoothstep01((u - 0.80) / 0.13);
+}
+
+export function evaluateSkyCycle(cycleProgress = 0, { isBusyNight = false } = {}) {
+  const u = wrapCycle01(cycleProgress);
+  const nightBlend = computeNightBlend(u);
+  const frames = SKY_CYCLE_KEYFRAMES;
+  let k0 = frames[0];
+  let k1 = frames[1];
+  for (let i = 0; i < frames.length - 1; i++) {
+    if (u >= frames[i].u && u <= frames[i + 1].u) {
+      k0 = frames[i];
+      k1 = frames[i + 1];
+      break;
+    }
+  }
+  const span = Math.max(1e-6, k1.u - k0.u);
+  const t = smoothstep01((u - k0.u) / span);
+
+  const zenithRgb = lerpRgb(k0.zenith, k1.zenith, t);
+  const upperMidRgb = lerpRgb(k0.upperMid, k1.upperMid, t);
+  const lowerMidRgb = lerpRgb(k0.lowerMid, k1.lowerMid, t);
+  const horizonRgb = lerpRgb(k0.horizon, k1.horizon, t);
+  const sunRgb = lerpRgb(k0.sunRgb, k1.sunRgb, t);
+  const sunAlpha = lerpNum(k0.sunAlpha, k1.sunAlpha, t);
+  const sunYRatio = lerpNum(k0.sunY, k1.sunY, t);
+
+  let atmoRgb = lerpRgb(k0.atmoRgb, k1.atmoRgb, t);
+  let atmoAlpha = lerpNum(k0.atmoAlpha, k1.atmoAlpha, t);
+  if (isBusyNight && u >= 0.5 && u < 0.85) {
+    atmoRgb = lerpRgb(atmoRgb, [14, 24, 48], 0.5);
+    atmoAlpha *= 0.8;
+  }
+
+  const flooredTint = applyLuminanceFloor(
+    lerpNum(k0.tintNorm[0], k1.tintNorm[0], t),
+    lerpNum(k0.tintNorm[1], k1.tintNorm[1], t),
+    lerpNum(k0.tintNorm[2], k1.tintNorm[2], t),
+    DAY_SPRITE_LUMINANCE_FLOOR,
+    0.78
+  );
+  const rimRgb = lerpRgb(k0.rimRgb, k1.rimRgb, t);
+
+  let phaseLabel = 'day';
+  if (u >= 0.26 && u < 0.42) phaseLabel = 'sunset';
+  else if (u >= 0.42 && u < 0.50) phaseLabel = 'dusk';
+  else if (u >= 0.50 && u < 0.82) phaseLabel = 'night';
+  else if (u >= 0.82 && u < 0.96) phaseLabel = 'dawn';
+
+  return {
+    cycleProgress: u,
+    nightBlend,
+    phaseLabel,
+    zenithRgb,
+    upperMidRgb,
+    lowerMidRgb,
+    horizonRgb,
+    zenithHex: rgbToHexInt(zenithRgb),
+    upperMidHex: rgbToHexInt(upperMidRgb),
+    lowerMidHex: rgbToHexInt(lowerMidRgb),
+    horizonHex: rgbToHexInt(horizonRgb),
+    sunTint: rgbToHexInt(sunRgb),
+    sunAlpha,
+    sunYRatio,
+    atmoColor: rgbToHexInt(atmoRgb),
+    atmoAlpha,
+    daySpriteTint: flooredTint.hex,
+    daySpriteLuminance: flooredTint.luminance,
+    horizonRimTint: rgbToHexInt(rimRgb),
+  };
+}
+
 const UNLIT_NIGHT_SPRITES = new Set([
   'vacant_lot',
   'construction_stage',
@@ -140,6 +463,15 @@ const URBAN_PAD_DISTRICTS = new Set([
   'commercial_hub',
   'university_quarter',
   'high_skepticism',
+]);
+
+// Procedural PixiJS v2.6.0 lightweight foliage sway sprite set (zero sprite strip modifications)
+export const FOLIAGE_SWAY_SPRITES = new Set([
+  'city_tree_grove',
+  'nat_bamboo_grove',
+  'nat_beach_palm',
+  'nat_mangrove_cluster',
+  'nat_tea_garden',
 ]);
 
 /**
@@ -331,9 +663,12 @@ export class IsometricRenderer {
 
     this.popups = [];
     this.weatherEnabled = true;
+    this._animTimeSec = 0;
     this._trafficClockSec = 0;
     this._waterClockSec = 0;
+    this._popAnims = new Map(); // entityId -> { elapsed, duration, mode: 'place' | 'complete' }
     this._initWeatherPools();
+    this._initAmbientLifePools();
 
     // GPU Resource Caches
     this._spriteSources = new Map();
@@ -383,11 +718,19 @@ export class IsometricRenderer {
     this._rainSprites = [];
     this._splashSprites = [];
     this._mistSprites = [];
+    this._glintSprites = [];
+    this._gleamSprites = [];
     this._selectionGfx = null;
     this._dragCueGfx = null;
     this._tutorialArrowSprite = null;
     this._backdropSprite = null;
     this._backdropSunSprite = null;
+    this._backdropCanvas = null;
+    this._backdropCtx = null;
+    this._lastBackdropQuant = -1;
+    this._skyCycleProgress = null;
+    this._skySceneRef = null;
+    this._lastHorizonRimTint = 0xffffff;
     this._atmoNightRect = null;
     this._atmoWeatherRect = null;
     this._lastBackdropNight = null;
@@ -600,6 +943,20 @@ export class IsometricRenderer {
       this.weatherLayer.addChild(sp);
       return sp;
     });
+    this._glintSprites = this._waterGlints.map(() => {
+      const sp = new PIXI.Sprite(PIXI.Texture.EMPTY);
+      sp.anchor.set(0.5, 0.5);
+      sp.visible = false;
+      this.groundOverlayLayer.addChild(sp);
+      return sp;
+    });
+    this._gleamSprites = this._completionGleams.map(() => {
+      const sp = new PIXI.Sprite(PIXI.Texture.EMPTY);
+      sp.anchor.set(0.5, 0.5);
+      sp.visible = false;
+      this.overlayLayer.addChild(sp);
+      return sp;
+    });
   }
 
   _rebuildAllGpuResources() {
@@ -612,7 +969,12 @@ export class IsometricRenderer {
 
     // Bind FX textures to persistent sprites
     if (this._backdropSprite) {
+      this._backdropSprite.texture =
+        this._fxTextures.get('backdropDynamic') ||
+        this._fxTextures.get('backdropDay') ||
+        globalThis.PIXI.Texture.EMPTY;
       this._lastBackdropNight = null;
+      this._lastBackdropQuant = -1;
     }
     if (this._backdropSunSprite) {
       this._backdropSunSprite.texture = this._fxTextures.get('sunGlow') || globalThis.PIXI.Texture.EMPTY;
@@ -626,6 +988,12 @@ export class IsometricRenderer {
     }
     for (const sp of this._mistSprites) {
       sp.texture = this._fxTextures.get('mistBand') || globalThis.PIXI.Texture.EMPTY;
+    }
+    for (const sp of this._glintSprites) {
+      sp.texture = this._fxTextures.get('waterGlint') || globalThis.PIXI.Texture.EMPTY;
+    }
+    for (const sp of this._gleamSprites) {
+      sp.texture = this._fxTextures.get('goldGlint') || globalThis.PIXI.Texture.EMPTY;
     }
 
     // Force rebuild of scene-graph caches
@@ -735,7 +1103,7 @@ export class IsometricRenderer {
       this._fxTextures.set('glowAmber64', this._makeCanvasTexture(canvas, 'linear'));
     }
 
-    // 2. Backdrop vertical gradients (Day & Night) + Day subtle sun glow
+    // 2. Backdrop vertical gradients (continuous dynamic sky canvas + Day/Night presets + tintable sun/dawn glow)
     for (const isNight of [false, true]) {
       const { canvas, ctx } = makeOffscreenCanvas(16, 128);
       const g = ctx.createLinearGradient(0, 0, 0, 128);
@@ -753,10 +1121,25 @@ export class IsometricRenderer {
       this._fxTextures.set(isNight ? 'backdropNight' : 'backdropDay', this._makeCanvasTexture(canvas, 'linear'));
     }
     {
+      const { canvas, ctx } = makeOffscreenCanvas(16, 128);
+      this._backdropCanvas = canvas;
+      this._backdropCtx = ctx;
+      this._lastBackdropQuant = -1;
+      const g = ctx.createLinearGradient(0, 0, 0, 128);
+      g.addColorStop(0, '#1f3330');
+      g.addColorStop(0.36, '#28403b');
+      g.addColorStop(0.72, '#2f4a43');
+      g.addColorStop(1, '#1b2d2a');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 16, 128);
+      this._fxTextures.set('backdropDynamic', this._makeCanvasTexture(canvas, 'linear'));
+    }
+    {
       const { canvas, ctx } = makeOffscreenCanvas(128, 128);
       const g = ctx.createRadialGradient(64, 64, 4, 64, 64, 62);
-      g.addColorStop(0, 'rgba(210, 224, 198, 0.14)');
-      g.addColorStop(1, 'rgba(210, 224, 198, 0)');
+      g.addColorStop(0, 'rgba(255, 255, 255, 1)');
+      g.addColorStop(0.45, 'rgba(255, 255, 255, 0.42)');
+      g.addColorStop(1, 'rgba(255, 255, 255, 0)');
       ctx.fillStyle = g;
       ctx.fillRect(0, 0, 128, 128);
       this._fxTextures.set('sunGlow', this._makeCanvasTexture(canvas, 'linear'));
@@ -906,6 +1289,24 @@ export class IsometricRenderer {
       ctx.fillRect(14, 0, 140, 4);
       this._fxTextures.set('mistBand', this._makeCanvasTexture(canvas, 'nearest'));
     }
+
+    // 8. Lightweight procedural pixel particles: inland water glint and completion gold glint
+    {
+      const dim = Math.max(2, 2 * s);
+      const { canvas, ctx } = makeOffscreenCanvas(dim, dim);
+      ctx.fillStyle = '#d4f6ff';
+      ctx.fillRect(0, 0, dim, dim);
+      this._fxTextures.set('waterGlint', this._makeCanvasTexture(canvas, 'nearest'));
+    }
+    {
+      const dim = Math.max(3, 3 * s);
+      const { canvas, ctx } = makeOffscreenCanvas(dim, dim);
+      ctx.fillStyle = '#ffe57f';
+      ctx.fillRect(0, 0, dim, dim);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(Math.floor(dim / 3), Math.floor(dim / 3), Math.max(1, s), Math.max(1, s));
+      this._fxTextures.set('goldGlint', this._makeCanvasTexture(canvas, 'nearest'));
+    }
   }
 
   getEffectiveZoom() {
@@ -950,8 +1351,9 @@ export class IsometricRenderer {
 
   _clearEntitySprites() {
     for (const entry of this._entitySprites.values()) {
-      entry.sprite.parent?.removeChild(entry.sprite);
-      entry.sprite.destroy(false);
+      const root = entry.node || entry.sprite;
+      root.parent?.removeChild(root);
+      root.destroy({ children: true, texture: false });
     }
     this._entitySprites.clear();
   }
@@ -992,6 +1394,12 @@ export class IsometricRenderer {
       }
       for (const m of this._mistBands) {
         if (m.initialized) { m.worldX *= ratio; m.worldY *= ratio; }
+      }
+      for (const g of this._waterGlints) {
+        if (g.active) { g.worldX *= ratio; g.worldY *= ratio; }
+      }
+      for (const gl of this._completionGleams) {
+        if (gl.active) { gl.worldX *= ratio; gl.worldY *= ratio; }
       }
       this.resolutionMode = nextMode;
       this.tileMetrics = nextMetrics;
@@ -1372,6 +1780,174 @@ export class IsometricRenderer {
     this.weatherEnabled = Boolean(enabled);
   }
 
+  _initAmbientLifePools() {
+    this._waterGlints = Array.from({ length: 22 }, () => ({
+      active: false,
+      ageSec: 0,
+      maxAgeSec: 0.85,
+      worldX: 0,
+      worldY: 0,
+    }));
+    this._glintCursor = 0;
+    this._glintSpawnAccumSec = 0;
+
+    this._completionGleams = Array.from({ length: 20 }, () => ({
+      active: false,
+      ageSec: 0,
+      maxAgeSec: 0.72,
+      worldX: 0,
+      worldY: 0,
+      vx: 0,
+      vy: 0,
+    }));
+    this._gleamCursor = 0;
+  }
+
+  /**
+   * Trigger a ~280ms elastic placement pop-in (`0.76 -> 1.05 -> 1.0` relative to target scale)
+   * anchored strictly at bottom-center `(0.5, 1.0)`.
+   */
+  triggerPlacementPop(buildingId) {
+    if (!buildingId) return;
+    this._popAnims.set(buildingId, {
+      elapsed: 0,
+      duration: 0.28,
+      mode: 'place',
+    });
+  }
+
+  /**
+   * Trigger a subtle completion bounce + rising golden pixel glints when construction completes.
+   */
+  triggerCompletionGleam(building) {
+    if (!building) return;
+    this._popAnims.set(building.id, {
+      elapsed: 0,
+      duration: 0.26,
+      mode: 'complete',
+    });
+    const sz = building.size || 1;
+    const scale = this.tileMetrics.scale;
+    const bottom = getFootprintBottomWorld(building.gx, building.gy, sz, this.resolutionMode);
+    for (let k = 0; k < 5; k++) {
+      const gl = this._completionGleams[this._gleamCursor];
+      this._gleamCursor = (this._gleamCursor + 1) % this._completionGleams.length;
+      const spread = (k - 2) * 5.5 * scale * Math.sqrt(sz);
+      gl.active = true;
+      gl.ageSec = 0;
+      gl.maxAgeSec = 0.65 + (k % 3) * 0.1;
+      gl.worldX = bottom.x + spread;
+      gl.worldY = bottom.y - (14 + (k % 2) * 8) * scale * sz;
+      gl.vx = (k - 2) * 3.2 * scale;
+      gl.vy = -(22 + (k % 3) * 5) * scale;
+    }
+  }
+
+  _evalPopMultiplier(entityId, animDt) {
+    const rec = this._popAnims.get(entityId);
+    if (!rec) return 1.0;
+    if (animDt > 0) {
+      rec.elapsed += animDt;
+    }
+    const tNorm = Math.max(0, Math.min(1, rec.elapsed / Math.max(0.05, rec.duration)));
+    if (tNorm >= 1) {
+      this._popAnims.delete(entityId);
+      return 1.0;
+    }
+    if (rec.mode === 'complete') {
+      if (tNorm < 0.5) {
+        const u = tNorm / 0.5;
+        return 0.92 + (1.06 - 0.92) * (1 - (1 - u) * (1 - u));
+      }
+      const u = (tNorm - 0.5) / 0.5;
+      return 1.06 + (1.0 - 1.06) * (u * u * (3 - 2 * u));
+    }
+    // Placement pop: 0.76 -> 1.05 -> 1.0
+    if (tNorm < 0.58) {
+      const u = tNorm / 0.58;
+      const easeOut = 1 - (1 - u) * (1 - u);
+      return 0.76 + (1.05 - 0.76) * easeOut;
+    }
+    const u = (tNorm - 0.58) / 0.42;
+    const smooth = u * u * (3 - 2 * u);
+    return 1.05 + (1.0 - 1.05) * smooth;
+  }
+
+  _updateAmbientLifeParticles(scene, animDt, inlandWaterCandidates, minVisX, maxVisX, minVisY, maxVisY, nightBlend = 0) {
+    const { tileW, tileH, halfH } = this.tileMetrics;
+
+    // 1. Subtle pixel sparkles on inland `water` canals & `bd_pukur_ghat` ponds ONLY (never coastal `sea`)
+    if (animDt > 0 && inlandWaterCandidates.length > 0) {
+      this._glintSpawnAccumSec += animDt * Math.min(7, 1.2 + inlandWaterCandidates.length * 0.14);
+      while (this._glintSpawnAccumSec >= 0.28) {
+        this._glintSpawnAccumSec -= 0.28;
+        const wTile = inlandWaterCandidates[Math.floor(Math.random() * inlandWaterCandidates.length)];
+        const g = this._waterGlints[this._glintCursor];
+        this._glintCursor = (this._glintCursor + 1) % this._waterGlints.length;
+        const jx = (Math.random() - 0.5) * 0.44;
+        const jy = (Math.random() - 0.5) * 0.44;
+        g.active = true;
+        g.ageSec = 0;
+        g.maxAgeSec = 0.72 + Math.random() * 0.35;
+        g.worldX = wTile.x + jx * tileW * 0.65;
+        g.worldY = wTile.y + halfH + jy * tileH * 0.55;
+      }
+    }
+    const glintPeakAlpha = lerpNum(0.58, 0.34, clamp01(nightBlend));
+    for (let i = 0; i < this._waterGlints.length; i++) {
+      const g = this._waterGlints[i];
+      const sp = this._glintSprites[i];
+      if (!sp) continue;
+      if (!g.active) {
+        sp.visible = false;
+        continue;
+      }
+      if (animDt > 0) {
+        g.ageSec += animDt;
+        if (g.ageSec >= g.maxAgeSec) {
+          g.active = false;
+          sp.visible = false;
+          continue;
+        }
+      }
+      const inView = g.worldX >= minVisX && g.worldX <= maxVisX && g.worldY >= minVisY && g.worldY <= maxVisY;
+      sp.visible = inView;
+      if (inView) {
+        const u = Math.max(0, Math.min(1, g.ageSec / g.maxAgeSec));
+        sp.position.set(Math.round(g.worldX), Math.round(g.worldY));
+        sp.alpha = Math.sin(u * Math.PI) * glintPeakAlpha;
+      }
+    }
+
+    // 2. Construction completion golden pixel glints
+    for (let i = 0; i < this._completionGleams.length; i++) {
+      const gl = this._completionGleams[i];
+      const sp = this._gleamSprites[i];
+      if (!sp) continue;
+      if (!gl.active) {
+        sp.visible = false;
+        continue;
+      }
+      if (animDt > 0) {
+        gl.ageSec += animDt;
+        if (gl.ageSec >= gl.maxAgeSec) {
+          gl.active = false;
+          sp.visible = false;
+          continue;
+        }
+        gl.worldX += gl.vx * animDt;
+        gl.worldY += gl.vy * animDt;
+      }
+      const inView = gl.worldX >= minVisX && gl.worldX <= maxVisX && gl.worldY >= minVisY && gl.worldY <= maxVisY;
+      sp.visible = inView;
+      if (inView) {
+        const u = Math.max(0, Math.min(1, gl.ageSec / gl.maxAgeSec));
+        sp.position.set(Math.round(gl.worldX), Math.round(gl.worldY));
+        sp.alpha = Math.max(0, 1 - u) * 0.92;
+      }
+    }
+  }
+
   _initWeatherPools() {
     this._rainWorldSeeded = false;
     this._rainDrops = Array.from({ length: 120 }, (_, i) => ({
@@ -1616,30 +2192,90 @@ export class IsometricRenderer {
     return chunk;
   }
 
-  _syncHorizon(mapW, mapH, isNight) {
+  _syncHorizon(mapW, mapH, isNight, rimTint = 0xffffff) {
     const key = `${mapW}x${mapH}_${isNight ? 'n' : 'd'}_${this.resolutionMode}`;
-    if (key === this._horizonKey) return;
-    this._horizonKey = key;
+    if (key !== this._horizonKey) {
+      this._horizonKey = key;
 
-    const PIXI = globalThis.PIXI;
-    for (const c of this.horizonLayer.removeChildren()) {
-      c.destroy(false);
-    }
-    const rimTex = this._tileTextures.get(isNight ? 'horizon_rim_night' : 'horizon_rim_day');
-    if (!rimTex) return;
-    const { halfW } = this.tileMetrics;
-    for (let gy = -2; gy < mapH + 2; gy++) {
-      for (let gx = -2; gx < mapW + 2; gx++) {
-        if (gx >= 0 && gx < mapW && gy >= 0 && gy < mapH) continue;
-        const w = gridToWorld(gx, gy, this.resolutionMode);
-        const dx = gx < 0 ? -gx : gx >= mapW ? gx - mapW + 1 : 0;
-        const dy = gy < 0 ? -gy : gy >= mapH ? gy - mapH + 1 : 0;
-        const ring = Math.max(dx, dy);
-        const sp = new PIXI.Sprite(rimTex);
-        sp.position.set(Math.round(w.x - halfW), Math.round(w.y));
-        sp.alpha = ring === 1 ? 0.45 : 0.2;
-        this.horizonLayer.addChild(sp);
+      const PIXI = globalThis.PIXI;
+      for (const c of this.horizonLayer.removeChildren()) {
+        c.destroy(false);
       }
+      const rimTex = this._tileTextures.get(isNight ? 'horizon_rim_night' : 'horizon_rim_day');
+      if (rimTex) {
+        const { halfW } = this.tileMetrics;
+        for (let gy = -2; gy < mapH + 2; gy++) {
+          for (let gx = -2; gx < mapW + 2; gx++) {
+            if (gx >= 0 && gx < mapW && gy >= 0 && gy < mapH) continue;
+            const w = gridToWorld(gx, gy, this.resolutionMode);
+            const dx = gx < 0 ? -gx : gx >= mapW ? gx - mapW + 1 : 0;
+            const dy = gy < 0 ? -gy : gy >= mapH ? gy - mapH + 1 : 0;
+            const ring = Math.max(dx, dy);
+            const sp = new PIXI.Sprite(rimTex);
+            sp.position.set(Math.round(w.x - halfW), Math.round(w.y));
+            sp.alpha = ring === 1 ? 0.45 : 0.2;
+            sp.tint = rimTint;
+            this.horizonLayer.addChild(sp);
+          }
+        }
+      }
+      this._lastHorizonRimTint = rimTint;
+      return;
+    }
+
+    if (rimTint !== this._lastHorizonRimTint) {
+      this._lastHorizonRimTint = rimTint;
+      for (const sp of this.horizonLayer.children) {
+        sp.tint = rimTint;
+      }
+    }
+  }
+
+  _resolveSkyCycleProgress(scene, rawGameSpeed) {
+    if (scene?.isEditorPreview) {
+      this._skySceneRef = scene;
+      this._skyCycleProgress = 0;
+      return 0;
+    }
+    const incoming = Number.isFinite(scene?.dayCycleProgress)
+      ? wrapCycle01(scene.dayCycleProgress)
+      : (scene?.isNight ? 0.62 : 0);
+
+    if (this._skySceneRef !== scene) {
+      this._skySceneRef = scene;
+      this._skyCycleProgress = incoming;
+      return incoming;
+    }
+    // Freeze gradient progression cleanly when paused (gameSpeed === 0)
+    if (rawGameSpeed === 0) {
+      if (this._skyCycleProgress === null) {
+        this._skyCycleProgress = incoming;
+      }
+      return this._skyCycleProgress;
+    }
+    this._skyCycleProgress = incoming;
+    return incoming;
+  }
+
+  _paintBackdropGradient(sky) {
+    const quant = Math.round(sky.cycleProgress * 1000);
+    if (quant === this._lastBackdropQuant) return;
+    this._lastBackdropQuant = quant;
+
+    const ctx = this._backdropCtx;
+    const canvas = this._backdropCanvas;
+    const dynTex = this._fxTextures.get('backdropDynamic');
+    if (!ctx || !canvas || !dynTex) return;
+
+    const g = ctx.createLinearGradient(0, 0, 0, canvas.height);
+    g.addColorStop(0, rgbToCss(sky.zenithRgb));
+    g.addColorStop(0.36, rgbToCss(sky.upperMidRgb));
+    g.addColorStop(0.72, rgbToCss(sky.lowerMidRgb));
+    g.addColorStop(1, rgbToCss(sky.horizonRgb));
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    if (dynTex.source && typeof dynTex.source.update === 'function') {
+      dynTex.source.update();
     }
   }
 
@@ -2220,22 +2856,33 @@ export class IsometricRenderer {
           s1.anchor.set(0.5, 1);
           s2.anchor.set(0.5, 1);
           cont.addChild(s1, s2);
-          rec = { sprite: cont, s1, s2, propKind: 'traffic_light' };
+          rec = { node: cont, sprite: cont, s1, s2, propKind: 'traffic_light' };
         } else {
+          const cont = new PIXI.Container();
           const sp = new PIXI.Sprite(PIXI.Texture.EMPTY);
           sp.anchor.set(0.5, 1);
-          rec = { sprite: sp, propKind: item.propKind || 'structure' };
+          const nightOverlay = new PIXI.Sprite(PIXI.Texture.EMPTY);
+          nightOverlay.anchor.set(0.5, 1);
+          nightOverlay.visible = false;
+          cont.addChild(sp, nightOverlay);
+          rec = {
+            node: cont,
+            sprite: sp,
+            nightOverlay,
+            propKind: item.propKind || 'structure',
+          };
         }
         this._entitySprites.set(item.id, rec);
-        this.entityLayer.addChild(rec.sprite);
+        this.entityLayer.addChild(rec.node);
       }
-      this.entityLayer.setChildIndex(rec.sprite, i);
+      this.entityLayer.setChildIndex(rec.node, i);
     }
 
     for (const [id, rec] of this._entitySprites.entries()) {
       if (!aliveIds.has(id)) {
-        rec.sprite.parent?.removeChild(rec.sprite);
-        rec.sprite.destroy(false);
+        const root = rec.node || rec.sprite;
+        root.parent?.removeChild(root);
+        root.destroy({ children: true, texture: false });
         this._entitySprites.delete(id);
       }
     }
@@ -2427,17 +3074,40 @@ export class IsometricRenderer {
     const isBusyNight =
       isNight && (Boolean(scene?.isBusyNight) || scene?.defaultFrameIndex === FRAME_INDEX.BUSY);
     const weather = this.weatherEnabled ? (scene?.weatherVisual || null) : null;
-    const stepDt = (scene?.simPaused || scene?.simSpeed === 0) ? 0 : Math.min(0.05, Math.max(0, dtSec));
-    if (stepDt > 0 && (scene?.simSpeed === undefined || scene.simSpeed > 0)) {
+    // STRICT 0x PAUSE RULE: advance animTime, particle ticks, and sky gradient ONLY when gameSpeed > 0
+    const isPaused =
+      Boolean(scene?.simPaused) ||
+      scene?.simSpeed === 0 ||
+      scene?.gameSpeed === 0;
+    const rawGameSpeed = isPaused
+      ? 0
+      : Math.max(0, Number(scene?.gameSpeed ?? scene?.simSpeed ?? 1));
+    const clampedDt = Math.min(0.05, Math.max(0, dtSec));
+    const stepDt = clampedDt * rawGameSpeed;
+    if (stepDt > 0) {
+      this._animTimeSec += stepDt;
       this._trafficClockSec += stepDt;
       this._waterClockSec += stepDt;
     }
 
-    // 1. Screen-space atmospheric horizon backdrop
+    const cycleProgress = this._resolveSkyCycleProgress(scene, rawGameSpeed);
+    const sky = evaluateSkyCycle(cycleProgress, { isBusyNight });
+    const nightBlend = sky.nightBlend;
+    const isVisualNight = nightBlend >= 0.5;
+    // Continuous keyframed daylight/twilight surface tint (floored >= 0.82 luminance; Night overlays use clean 0xffffff)
+    const activeDaySurfaceTint = sky.daySpriteTint;
+
+    // 1. Continuous screen-space atmospheric horizon backdrop (Day -> Sunset -> Dusk -> Night -> Dawn -> Day)
     if (this._backdropSprite) {
-      if (this._lastBackdropNight !== isNight) {
-        this._lastBackdropNight = isNight;
-        const bTex = this._fxTextures.get(isNight ? 'backdropNight' : 'backdropDay');
+      const dynTex = this._fxTextures.get('backdropDynamic');
+      if (dynTex) {
+        this._paintBackdropGradient(sky);
+        if (this._backdropSprite.texture !== dynTex) {
+          this._backdropSprite.texture = dynTex;
+        }
+      } else if (this._lastBackdropNight !== isVisualNight) {
+        this._lastBackdropNight = isVisualNight;
+        const bTex = this._fxTextures.get(isVisualNight ? 'backdropNight' : 'backdropDay');
         if (bTex) this._backdropSprite.texture = bTex;
       }
       this._backdropSprite.position.set(0, 0);
@@ -2445,12 +3115,15 @@ export class IsometricRenderer {
       this._backdropSprite.height = screenH;
     }
     if (this._backdropSunSprite) {
-      this._backdropSunSprite.visible = !isNight;
-      if (!isNight) {
+      const showSunGlow = sky.sunAlpha > 0.004;
+      this._backdropSunSprite.visible = showSunGlow;
+      if (showSunGlow) {
         const sz = Math.max(screenW, screenH) * 1.1;
-        this._backdropSunSprite.position.set(screenW * 0.5, screenH * 0.14);
+        this._backdropSunSprite.position.set(screenW * 0.5, screenH * sky.sunYRatio);
         this._backdropSunSprite.width = sz;
         this._backdropSunSprite.height = sz;
+        this._backdropSunSprite.tint = sky.sunTint;
+        this._backdropSunSprite.alpha = sky.sunAlpha;
       }
     }
 
@@ -2497,7 +3170,13 @@ export class IsometricRenderer {
     const maxVisY = Number.isFinite(halfVisH) ? this.camera.y + halfVisH : Infinity;
 
     // 2. Horizon apron & 8x8 chunked static terrain sprite containers + 4-corner frustum culling
-    this._syncHorizon(mapW, mapH, isNight);
+    this._syncHorizon(mapW, mapH, isVisualNight, sky.horizonRimTint);
+    if (this.terrainChunkLayer.tint !== activeDaySurfaceTint) {
+      this.terrainChunkLayer.tint = activeDaySurfaceTint;
+    }
+    if (this.animatedTileLayer.tint !== activeDaySurfaceTint) {
+      this.animatedTileLayer.tint = activeDaySurfaceTint;
+    }
     const chunksX = Math.ceil(mapW / CHUNK_SIZE);
     const chunksY = Math.ceil(mapH / CHUNK_SIZE);
     const structCount = scene.structures ? scene.structures.length : 0;
@@ -2525,6 +3204,7 @@ export class IsometricRenderer {
     const terrainHash = this._computeTerrainHashForScene(scene);
     this._syncAnimatedWaterAndRoadFurniture(scene, terrainHash);
     this._lastWaterFrame = waterFrame;
+    const inlandWaterCandidates = [];
     for (let i = 0; i < this._animatedWaterEntries.length; i++) {
       const e = this._animatedWaterEntries[i];
       const vis =
@@ -2535,11 +3215,14 @@ export class IsometricRenderer {
           e.gy <= gridBounds.maxGy);
       e.sprite.visible = vis;
       if (vis) {
-        // Sea tiles are 100% static (switching strictly on Day/Night); canal shimmer freezes when paused
+        // Sea tiles are 100% static (switching strictly on twilight midpoint); canal shimmer freezes when paused
         const wantTex = e.isSea
-          ? (isNight ? e.tex1 : e.tex0)
+          ? (isVisualNight ? e.tex1 : e.tex0)
           : (waterFrame === 0 ? e.tex0 : e.tex1);
         if (e.sprite.texture !== wantTex) e.sprite.texture = wantTex;
+        if (!e.isSea && scene.tiles?.[e.gy]?.[e.gx]?.terrain === 'water') {
+          inlandWaterCandidates.push({ x: e.worldX, y: e.worldY });
+        }
       }
     }
 
@@ -2677,9 +3360,8 @@ export class IsometricRenderer {
     }
     this._drawGhostDragCue(preview);
 
-    // 5. Cached depth-sorted entity layer + frustum culling + pooled additive night glows
+    // 5. Cached depth-sorted entity layer + frustum culling + smooth Day <-> Night crossfade + pooled additive night glows
     this._syncEntityOrder(scene, preview);
-    const fallbackFrame = scene.defaultFrameIndex ?? (isNight ? FRAME_INDEX.NIGHT : FRAME_INDEX.DAY);
     const tMod = this._trafficClockSec % 8.0;
     const nsIdx = tMod < 3.2 ? 2 : tMod < 4.0 ? 1 : 0;
     const ewIdx = tMod < 4.0 ? 0 : tMod < 7.2 ? 2 : 1;
@@ -2687,7 +3369,7 @@ export class IsometricRenderer {
     let glowIdx = 0;
 
     const pushGlow = (gx, gy, x, y, radiusPx, alpha) => {
-      if (!glowTex) return;
+      if (!glowTex || !(alpha > 0.0005)) return;
       const sp = this._ensurePooledSprite(this._glowPool, glowIdx++, this.nightGlowLayer, glowTex);
       sp.anchor.set(0.5, 0.5);
       sp.blendMode = 'add';
@@ -2695,6 +3377,21 @@ export class IsometricRenderer {
       sp.width = radiusPx * 2;
       sp.height = radiusPx * 2;
       sp.alpha = Math.min(0.13, alpha);
+    };
+
+    const syncNightOverlay = (baseSprite, nightOverlay, nightTex) => {
+      if (nightOverlay.texture !== nightTex) {
+        nightOverlay.texture = nightTex;
+      }
+      nightOverlay.anchor.set(baseSprite.anchor.x, baseSprite.anchor.y);
+      nightOverlay.position.set(baseSprite.position.x, baseSprite.position.y);
+      nightOverlay.scale.set(baseSprite.scale.x, baseSprite.scale.y);
+      nightOverlay.skew.set(baseSprite.skew.x, baseSprite.skew.y);
+      if (nightOverlay.tint !== 0xffffff) {
+        nightOverlay.tint = 0xffffff;
+      }
+      nightOverlay.alpha = nightBlend;
+      nightOverlay.visible = true;
     };
 
     const manifestSprites = getManifest()?.sprites || {};
@@ -2706,6 +3403,7 @@ export class IsometricRenderer {
       const item = this._sortedEntities[i];
       const rec = this._entitySprites.get(item.id);
       if (!rec) continue;
+      const rootNode = rec.node || rec.sprite;
 
       const size = item.size || 1;
       const bottom = getFootprintBottomWorld(item.gx, item.gy, size, this.resolutionMode);
@@ -2717,21 +3415,40 @@ export class IsometricRenderer {
           item.gx <= gridBounds.maxGx &&
           maxItemGy >= gridBounds.minGy &&
           item.gy <= gridBounds.maxGy);
-      rec.sprite.visible = inView;
+      rootNode.visible = inView;
       if (!inView) continue;
 
       if (item.propKind === 'streetlamp') {
-        const tex = this._fxTextures.get(`lamp_${item.axis}_${isNight ? 'n' : 'd'}`);
-        if (tex && rec.sprite.texture !== tex) rec.sprite.texture = tex;
+        const dayLampTex = this._fxTextures.get(`lamp_${item.axis}_d`);
+        const nightLampTex = this._fxTextures.get(`lamp_${item.axis}_n`);
         const base = item.axis === 'ns'
           ? this._tileUVToWorld(item.gx, item.gy, 0.14, 0.50)
           : this._tileUVToWorld(item.gx, item.gy, 0.50, 0.14);
+        rec.sprite.anchor.set(0.5, 1);
         rec.sprite.position.set(base.x, base.y + 2 * scale);
         rec.sprite.scale.set(1, 1);
+        if (rec.sprite.skew.x !== 0 || rec.sprite.skew.y !== 0) {
+          rec.sprite.skew.set(0, 0);
+        }
         rec.sprite.alpha = 1;
-        if (isNight) {
+        if (nightBlend >= 0.995) {
+          if (nightLampTex && rec.sprite.texture !== nightLampTex) rec.sprite.texture = nightLampTex;
+          if (rec.sprite.tint !== 0xffffff) rec.sprite.tint = 0xffffff;
+          if (rec.nightOverlay) rec.nightOverlay.visible = false;
+        } else {
+          if (dayLampTex && rec.sprite.texture !== dayLampTex) rec.sprite.texture = dayLampTex;
+          if (rec.sprite.tint !== activeDaySurfaceTint) rec.sprite.tint = activeDaySurfaceTint;
+          if (rec.nightOverlay) {
+            if (nightBlend > 0.005 && nightLampTex) {
+              syncNightOverlay(rec.sprite, rec.nightOverlay, nightLampTex);
+            } else {
+              rec.nightOverlay.visible = false;
+            }
+          }
+        }
+        if (nightBlend > 0.005) {
           const armDir = item.axis === 'ns' ? 1 : -1;
-          pushGlow(item.gx, item.gy, base.x + armDir * 2 * scale, base.y - 12 * scale, 13 * scale, 0.12);
+          pushGlow(item.gx, item.gy, base.x + armDir * 2 * scale, base.y - 12 * scale, 13 * scale, 0.12 * nightBlend);
         }
       } else if (item.propKind === 'traffic_light') {
         const p1 = this._tileUVToWorld(item.gx, item.gy, 0.11, 0.11);
@@ -2746,30 +3463,104 @@ export class IsometricRenderer {
         const meta = manifestSprites[item.spriteKey];
         const frames = this._spriteFrames.get(item.spriteKey);
         if (!frames || frames.length === 0) {
-          rec.sprite.visible = false;
+          rootNode.visible = false;
           continue;
         }
         const isTwoFrame = meta?.frames === 2;
-        const rawFi = isTwoFrame
-          ? (item.isGhost ? 0 : isNight ? 1 : 0)
-          : (item.frameIndex ?? fallbackFrame);
-        const fi = Math.max(0, Math.min(frames.length - 1, rawFi));
-        if (rec.sprite.texture !== frames[fi]) rec.sprite.texture = frames[fi];
+        const itemDaysLeft = item.constructionDaysLeft ?? item.constructionDaysRemaining ?? 0;
+        const isUnderConstruction =
+          !isTwoFrame &&
+          (item.spriteKey === 'construction_stage' ||
+            Boolean(item.isConstructing) ||
+            itemDaysLeft > 0 ||
+            item.isConstructed === false ||
+            item.frameIndex === FRAME_INDEX.CONSTRUCTION);
 
         const isFlush = isGroundFlushSprite(item.spriteKey);
         const footprintScale = isFlush ? 1.0 : 0.88;
         // Seat groundFlush nature/landmark sprites (+2px HD / +1px Retro) dead-flat into the ground diamond
         const offsetY = isFlush ? scale : Math.round(-(1 - footprintScale) * (size * tileH * 0.5));
         const signX = item.facing === FACING_DIRECTIONS.SE ? -1 : 1;
+        const popMult = item.isGhost ? 1.0 : this._evalPopMultiplier(item.id, stepDt);
+        const effScale = footprintScale * popMult;
 
+        rec.sprite.anchor.set(0.5, 1);
         rec.sprite.position.set(Math.round(bottom.x), Math.round(bottom.y + offsetY));
-        rec.sprite.scale.set(signX * footprintScale, footprintScale);
-        rec.sprite.alpha = item.isGhost ? clampPulseAlpha(item.ghostAlpha ?? 0.68) : 1;
+        rec.sprite.scale.set(signX * effScale, effScale);
+        if (!item.isGhost && FOLIAGE_SWAY_SPRITES.has(item.spriteKey)) {
+          const tilePhase = item.gx * 1.73 + item.gy * 2.39;
+          rec.sprite.skew.set(Math.sin(this._animTimeSec * 1.35 + tilePhase) * 0.022, 0);
+        } else if (rec.sprite.skew.x !== 0 || rec.sprite.skew.y !== 0) {
+          rec.sprite.skew.set(0, 0);
+        }
 
-        const isLitNightFrame = isTwoFrame ? fi === 1 : (fi === FRAME_INDEX.NIGHT || fi === FRAME_INDEX.BUSY);
-        if (isNight && !item.isGhost && !item.isConstructing && !UNLIT_NIGHT_SPRITES.has(item.spriteKey) && isLitNightFrame) {
+        if (item.isGhost) {
+          const ghostTex = isTwoFrame ? frames[0] : (frames[FRAME_INDEX.DAY] || frames[0]);
+          if (rec.sprite.texture !== ghostTex) rec.sprite.texture = ghostTex;
+          rec.sprite.alpha = clampPulseAlpha(item.ghostAlpha ?? 0.68);
+          if (rec.sprite.tint !== 0xffffff) rec.sprite.tint = 0xffffff;
+          if (rec.nightOverlay) rec.nightOverlay.visible = false;
+        } else if (isUnderConstruction) {
+          // Frame 0 Under Construction has no lit-window Night frame: keep base sprite opaque with overlay hidden
+          const constrTex = frames[FRAME_INDEX.CONSTRUCTION] || frames[0];
+          if (rec.sprite.texture !== constrTex) rec.sprite.texture = constrTex;
+          rec.sprite.alpha = 1;
+          if (rec.sprite.tint !== activeDaySurfaceTint) rec.sprite.tint = activeDaySurfaceTint;
+          if (rec.nightOverlay) rec.nightOverlay.visible = false;
+        } else {
+          // Completed 4-frame building (Day/Busy <-> Night) or 2-frame nature/landmark strip (Frame 0 <-> Frame 1)
+          const dayFi = isTwoFrame
+            ? 0
+            : (item.frameIndex === FRAME_INDEX.BUSY && frames[FRAME_INDEX.BUSY]
+              ? FRAME_INDEX.BUSY
+              : Math.min(frames.length - 1, FRAME_INDEX.DAY));
+          const nightFi = isTwoFrame
+            ? Math.min(frames.length - 1, 1)
+            : Math.min(frames.length - 1, FRAME_INDEX.NIGHT);
+          const dayTex = frames[dayFi];
+          const nightTex = frames[nightFi];
+
+          // Prevent translucent ghosting: base sprite stays at alpha = 1.0 while nightBlend < 0.995;
+          // at full Night (nightBlend >= 0.995), primary sprite displays Night frame directly and hides nightOverlay.
+          rec.sprite.alpha = 1;
+          if (nightBlend >= 0.995) {
+            if (rec.sprite.texture !== nightTex) rec.sprite.texture = nightTex;
+            if (rec.sprite.tint !== 0xffffff) rec.sprite.tint = 0xffffff;
+            if (rec.nightOverlay) rec.nightOverlay.visible = false;
+          } else {
+            if (rec.sprite.texture !== dayTex) rec.sprite.texture = dayTex;
+            if (rec.sprite.tint !== activeDaySurfaceTint) rec.sprite.tint = activeDaySurfaceTint;
+            if (rec.nightOverlay) {
+              if (nightBlend > 0.005 && nightTex) {
+                syncNightOverlay(rec.sprite, rec.nightOverlay, nightTex);
+              } else {
+                rec.nightOverlay.visible = false;
+              }
+            }
+          }
+        }
+
+        const isActiveStructure = !item.isGhost && !isUnderConstruction && !item.isPaused;
+        if (isActiveStructure && item.spriteKey === 'bd_pukur_ghat') {
+          const centerW = gridToWorld(item.gx + 0.5, item.gy + 0.5, this.resolutionMode);
+          inlandWaterCandidates.push({ x: centerW.x, y: centerW.y });
+        }
+
+        if (
+          nightBlend > 0.005 &&
+          !item.isGhost &&
+          !isUnderConstruction &&
+          !UNLIT_NIGHT_SPRITES.has(item.spriteKey)
+        ) {
           const drawH = (meta?.[this.resolutionMode]?.frameHeight || tileH) * footprintScale;
-          pushGlow(item.gx, item.gy, bottom.x, bottom.y + offsetY - drawH * 0.44, Math.round(16 * scale * Math.sqrt(size)), 0.11);
+          pushGlow(
+            item.gx,
+            item.gy,
+            bottom.x,
+            bottom.y + offsetY - drawH * 0.44,
+            Math.round(16 * scale * Math.sqrt(size)),
+            0.11 * nightBlend
+          );
         }
 
         // Crisp LEASE tag
@@ -2826,14 +3617,26 @@ export class IsometricRenderer {
     for (let i = badgeIdx; i < this._buildBadgePool.length; i++) this._buildBadgePool[i].c.visible = false;
 
     // 6. Geological earth slab & translucent ocean/canal border cutaway
-    this._syncEarthSlab(scene, isNight);
+    this._syncEarthSlab(scene, isVisualNight);
 
-    // 7. Tutorial bouncing geometric gold pixel arrow
-    if (scene.tutorialHighlight && Number.isFinite(scene.tutorialHighlight.gx)) {
+    // 6b. Procedural ambient life particles (inland water glints & completion gleams — freeze at 0x)
+    this._updateAmbientLifeParticles(
+      scene,
+      stepDt,
+      inlandWaterCandidates,
+      minVisX,
+      maxVisX,
+      minVisY,
+      maxVisY,
+      nightBlend
+    );
+
+    // 7. Tutorial bouncing geometric gold pixel arrow (on world tile when no UI button is targeted)
+    if (scene.tutorialHighlight && Number.isFinite(scene.tutorialHighlight.gx) && !scene.tutorialHighlight.hideWorldArrow) {
       const th = scene.tutorialHighlight;
       const sz = th.size || 1;
       const anchor = gridToWorld(th.gx + (sz - 1) * 0.5, th.gy + (sz - 1) * 0.5, this.resolutionMode);
-      const bounce = Math.sin(nowMs / 240) * 5;
+      const bounce = Math.sin(this._animTimeSec * 4.2) * 5;
       this._tutorialArrowSprite.visible = true;
       this._tutorialArrowSprite.position.set(Math.round(anchor.x), Math.round(anchor.y - tileH * 0.55 + (-18 + bounce) / Math.max(0.5, effZoom)));
       this._tutorialArrowSprite.scale.set(1 / Math.max(0.5, effZoom));
@@ -2874,12 +3677,12 @@ export class IsometricRenderer {
     }
     for (let i = popIdx; i < this._popupTextPool.length; i++) this._popupTextPool[i].c.visible = false;
 
-    // 9. Screen-space night tint & world-space pixel weather
+    // 9. Continuous screen-space sunset/dusk/night/dawn atmospheric wash & world-space pixel weather
     this._atmoNightRect.clear();
-    if (isNight) {
-      this._atmoNightRect.rect(0, 0, screenW, screenH).fill({ color: isBusyNight ? 0x0e1830 : 0x0a1226, alpha: isBusyNight ? 0.14 : 0.18 });
+    if (sky.atmoAlpha > 0.003) {
+      this._atmoNightRect.rect(0, 0, screenW, screenH).fill({ color: sky.atmoColor, alpha: sky.atmoAlpha });
     }
-    this._updateWeather(scene, weather, isNight, effZoom, stepDt, minVisX, maxVisX, minVisY, maxVisY);
+    this._updateWeather(scene, weather, isVisualNight, effZoom, stepDt, minVisX, maxVisX, minVisY, maxVisY);
 
     // 10. Single GPU Render Pass
     this.app.renderer.render(this.app.stage);

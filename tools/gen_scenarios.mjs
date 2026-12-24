@@ -1,10 +1,13 @@
 #!/usr/bin/env node
 /**
- * Deterministic Organic Bangladeshi-Themed City Map Generator for v2.0.0.
- * Generates www/data/scenarios.json with 10 Campaign Scenarios (s1-s10, 26x26 to 38x38)
- * plus Scenario 11 (endless, 40x40), integrating all 37 non-player city/BD sprites,
- * 5-12 pre-built constructing sites, 6-10 city_dev_lot plots, 3-mode vacant clusters,
- * and 6-type leasable storefronts with zero overlaps.
+ * Deterministic Organic Bengal-Inspired City & Biome Map Generator for Dawah v2.6.0.
+ * Generates www/data/scenarios.json with:
+ *  - Scenario 0 (`tutorial_0`, 22x22 interactive walkthrough)
+ *  - 13 Balanced Campaign Scenarios (`s1`..`s13`, 26x26 to 38x38), weaving the 3 regional
+ *    biome scenarios (`s2` Emerald Terraces, `s7` Golden Shoreline, `s11` Tidal Mangroves)
+ *    smoothly into the progression and culminating in `s13` Beacon of Bengal
+ *  - Scenario 14 (`endless`, 40x40 Endless Khidmah sandbox, unlocked after `s13`)
+ * Integrates all 49 non-player city + nature sprites with strict multi-tile footprint reservation.
  */
 
 import fs from 'node:fs';
@@ -124,7 +127,7 @@ class MapBuilder {
     this.size = size;
     this.defaultDistrict = defaultDistrict;
     this.districtZones = districtZones;
-    this.rng = makeRng(`icdt_v2_${id}`);
+    this.rng = makeRng(`icdt_v26_${id}`);
     this.grid = Array.from({ length: size }, (_, y) =>
       Array.from({ length: size }, (__, x) => ({
         x,
@@ -167,7 +170,7 @@ class MapBuilder {
       const cell = this.grid[y][x];
       if (!cell.isWaterBase) {
         cell.isWaterBase = true;
-        if (cell.terrain !== 'road') {
+        if (cell.terrain !== 'road' && cell.terrain !== 'sea') {
           cell.terrain = 'water';
         }
         this.canals.push([x, y]);
@@ -175,19 +178,11 @@ class MapBuilder {
     }
   }
 
-  /**
-   * Audit canals & roads after skeleton generation:
-   * - Remove isolated 1x1 water puddles pinched between bends/bridges (or any water+bridge component < 5 tiles).
-   * - Remove disconnected 1x1 orphan road tiles (0 cardinal road neighbors).
-   * - Rebuild clean this.canals and this.roads lists from the grid.
-   */
   sanitizeCanalsAndRoads() {
-    // 1. Remove any isolated 1x1 raw water cell that has 0 cardinal water/bridge neighbors
-    //    AND remove any connected water+bridge component smaller than 5 tiles.
-    const isWaterLike = (x, y) => this.inBounds(x, y) && this.grid[y][x].isWaterBase;
+    const isWaterLike = (x, y) =>
+      this.inBounds(x, y) && (this.grid[y][x].isWaterBase || this.grid[y][x].terrain === 'sea');
     const isRawWater = (x, y) => this.inBounds(x, y) && this.grid[y][x].terrain === 'water';
 
-    // Remove isolated raw 1x1 puddles first (unless part of a continuous canal via bridges? Check both!)
     const visited = new Set();
     for (let y = 0; y < this.size; y++) {
       for (let x = 0; x < this.size; x++) {
@@ -220,14 +215,12 @@ class MapBuilder {
       }
     }
 
-    // Any raw water tile with 0 cardinal raw-water neighbors (e.g. single blue tile trapped between two roads)
-    // is promoted to a smooth road bridge? Better: remove single isolated trapped puddle to empty_land!
     const toClearPuddle = [];
     for (let y = 0; y < this.size; y++) {
       for (let x = 0; x < this.size; x++) {
         if (!isRawWater(x, y)) continue;
         const rawNbrs = [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dx, dy]) =>
-          isRawWater(x + dx, y + dy)
+          isRawWater(x + dx, y + dy) || (this.inBounds(x + dx, y + dy) && this.grid[y + dy][x + dx].terrain === 'sea')
         ).length;
         if (rawNbrs === 0) {
           toClearPuddle.push([x, y]);
@@ -239,7 +232,6 @@ class MapBuilder {
       this.grid[py][px].terrain = 'empty_land';
     }
 
-    // 2. Remove disconnected 1x1 orphan road tiles
     const isRoad = (x, y) => this.inBounds(x, y) && this.grid[y][x].terrain === 'road';
     const orphanRoads = [];
     for (let y = 0; y < this.size; y++) {
@@ -255,13 +247,12 @@ class MapBuilder {
       this.grid[ry][rx].terrain = this.grid[ry][rx].isWaterBase ? 'water' : 'empty_land';
     }
 
-    // 3. Rebuild clean canonical arrays (canal tiles crossed by roads remain in canals[] so bridge flag is set)
     this.canals = [];
     this.roads = [];
     for (let y = 0; y < this.size; y++) {
       for (let x = 0; x < this.size; x++) {
         const c = this.grid[y][x];
-        if (c.isWaterBase) this.canals.push([x, y]);
+        if (c.isWaterBase && c.terrain !== 'sea') this.canals.push([x, y]);
         if (c.terrain === 'road') this.roads.push([x, y]);
       }
     }
@@ -312,7 +303,6 @@ class MapBuilder {
   }
 
   addChattarPlaza(cx, cy, landmarkKey) {
-    // Small 3x3 paved stone chattar around a central landmark (or 2x2 plaza pocket)
     for (let dy = -1; dy <= 1; dy++) {
       for (let dx = -1; dx <= 1; dx++) {
         this.addSidewalkTile(cx + dx, cy + dy, 'plaza');
@@ -330,7 +320,7 @@ class MapBuilder {
         const y = gy + dy;
         if (!this.inBounds(x, y)) return false;
         const c = this.grid[y][x];
-        if (c.terrain === 'road' || c.terrain === 'water' || c.occupied || c.vacant) return false;
+        if (c.terrain === 'road' || c.terrain === 'water' || c.terrain === 'sea' || c.occupied || c.vacant) return false;
       }
     }
     for (let dy = 0; dy < sz; dy++) {
@@ -417,7 +407,6 @@ class MapBuilder {
   }
 
   addSeaBand(edge, depth = 3) {
-    // Carve a clean coastal sea shoreline along an outer border ('south' = y>=s-depth, 'east' = x>=s-depth)
     const s = this.size;
     for (let y = 0; y < s; y++) {
       for (let x = 0; x < s; x++) {
@@ -435,12 +424,10 @@ class MapBuilder {
         }
       }
     }
-    // Remove any canal entries swallowed by sea
     this.canals = this.canals.filter(([cx, cy]) => this.grid[cy][cx].terrain !== 'sea');
   }
 
   addClockChattar(cx, cy) {
-    // 2x2 clock tower roundabout inside a 4x4 paved civic plaza (only on unreserved tiles)
     const s = this.size;
     const findSpot = (px, py) => {
       if (this.canPlaceFootprint(px, py, 2, { allowOnPlaza: true })) return { x: px, y: py };
@@ -467,29 +454,83 @@ class MapBuilder {
     return this.tryPlaceCity('city_chattar_clock', spot.x, spot.y, { allowOnPlaza: true });
   }
 
+  computeMainlandMask() {
+    const s = this.size;
+    const mask = Array.from({ length: s }, () => Array(s).fill(false));
+    const visited = Array.from({ length: s }, () => Array(s).fill(false));
+    const isLandCell = (x, y) => {
+      const t = this.grid[y][x].terrain;
+      return t !== 'sea' && t !== 'water';
+    };
+
+    for (let sy = 0; sy < s; sy++) {
+      for (let sx = 0; sx < s; sx++) {
+        if (visited[sy][sx] || !isLandCell(sx, sy)) continue;
+        const comp = [];
+        const queue = [[sx, sy]];
+        visited[sy][sx] = true;
+        for (let qi = 0; qi < queue.length; qi++) {
+          const [cx, cy] = queue[qi];
+          comp.push([cx, cy]);
+          for (const [ox, oy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+            const nx = cx + ox;
+            const ny = cy + oy;
+            if (!this.inBounds(nx, ny) || visited[ny][nx] || !isLandCell(nx, ny)) continue;
+            visited[ny][nx] = true;
+            queue.push([nx, ny]);
+          }
+        }
+        if (comp.length >= 20) {
+          for (const [cx, cy] of comp) {
+            mask[cy][cx] = true;
+          }
+        }
+      }
+    }
+    return mask;
+  }
+
   placeNatureBorder(spriteKey, opts = {}) {
     const sz = getSpriteFootprint(spriteKey);
     const meta = MANIFEST.sprites[spriteKey];
     const allowed = Array.isArray(meta?.allowedSurfaces) ? meta.allowedSurfaces : ['empty_land'];
-    const preferEdge = opts.edge || 'outer'; // 'outer' | 'north' | 'west' | 'south' | 'east' | 'coast' | 'water'
+    const preferEdge = opts.edge || 'outer'; // 'outer' | 'north' | 'west' | 'south' | 'east' | 'coast' | 'water' | 'any'
+    const band = opts.band || 4;
     const s = this.size;
+    const requiresShorelineMainland =
+      spriteKey === 'nat_mangrove_cluster' ||
+      spriteKey === 'nat_beach_palm';
+    const requiresMainlandDock =
+      spriteKey === 'nat_lighthouse_pier' ||
+      spriteKey === 'nat_river_ghat_boat';
+    const mainland = (requiresShorelineMainland || requiresMainlandDock)
+      ? this.computeMainlandMask()
+      : null;
     const candidates = [];
 
     for (let y = 0; y <= s - sz; y++) {
       for (let x = 0; x <= s - sz; x++) {
-        if (preferEdge === 'north' && y > 4) continue;
-        if (preferEdge === 'west' && x > 4) continue;
-        if (preferEdge === 'south' && y + sz < s - 4) continue;
-        if (preferEdge === 'east' && x + sz < s - 4) continue;
-        if (preferEdge === 'outer' && x > 3 && y > 3 && x + sz < s - 3 && y + sz < s - 3) continue;
+        if (preferEdge === 'north' && y > band) continue;
+        if (preferEdge === 'west' && x > band) continue;
+        if (preferEdge === 'south' && y + sz < s - band) continue;
+        if (preferEdge === 'east' && x + sz < s - band) continue;
+        if (preferEdge === 'outer' && x > band - 1 && y > band - 1 && x + sz < s - (band - 1) && y + sz < s - (band - 1)) continue;
 
         let ok = true;
         let touchesSea = false;
         let touchesWater = false;
         let seaCount = 0;
+        let waterCount = 0;
+        let onMainlandGrass = 0;
+        const outsideNeighbors = new Set();
+        let adjMainlandGrass = 0;
+        let adjMainlandLand = 0;
+
         for (let dy = 0; dy < sz && ok; dy++) {
           for (let dx = 0; dx < sz; dx++) {
-            const c = this.grid[y + dy][x + dx];
+            const fx = x + dx;
+            const fy = y + dy;
+            const c = this.grid[fy][fx];
             if (c.occupied || c.vacant || c.reserved || c.devLot || c.terrain === 'road') {
               ok = false;
               break;
@@ -499,24 +540,59 @@ class MapBuilder {
               break;
             }
             if (c.terrain === 'sea') seaCount += 1;
+            if (c.terrain === 'water') waterCount += 1;
+            if (mainland && mainland[fy][fx] && c.terrain === 'empty_land') {
+              onMainlandGrass += 1;
+            }
             for (const [ox, oy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-              if (this.inBounds(x + dx + ox, y + dy + oy)) {
-                const nt = this.grid[y + dy + oy][x + dx + ox].terrain;
-                if (nt === 'sea') touchesSea = true;
-                if (nt === 'water') touchesWater = true;
+              const nx = fx + ox;
+              const ny = fy + oy;
+              if (!this.inBounds(nx, ny)) continue;
+              const nt = this.grid[ny][nx].terrain;
+              if (nt === 'sea') touchesSea = true;
+              if (nt === 'water') touchesWater = true;
+              if (nx < x || nx >= x + sz || ny < y || ny >= y + sz) {
+                const nKey = `${nx},${ny}`;
+                if (!outsideNeighbors.has(nKey)) {
+                  outsideNeighbors.add(nKey);
+                  if (mainland && mainland[ny][nx]) {
+                    adjMainlandLand += 1;
+                    if (nt === 'empty_land') {
+                      adjMainlandGrass += 1;
+                    }
+                  }
+                }
               }
             }
           }
         }
         if (!ok) continue;
         if (preferEdge === 'coast' && !(seaCount > 0 || touchesSea)) continue;
-        if (preferEdge === 'water' && !(touchesWater || touchesSea || this.grid[y][x].terrain === 'water' || this.grid[y][x].terrain === 'sea')) continue;
+        if (preferEdge === 'water' && !(touchesWater || touchesSea || waterCount > 0 || seaCount > 0)) continue;
+        if (requiresShorelineMainland) {
+          // Mangroves and beaches must sit directly attached/adjacent to mainland shoreline grass — never stranded offshore
+          const hasCoastalContact = seaCount > 0 || waterCount > 0 || touchesSea || touchesWater;
+          if (!hasCoastalContact || adjMainlandGrass < 1) continue;
+          if (spriteKey === 'nat_mangrove_cluster' && (onMainlandGrass + adjMainlandGrass) < 2) continue;
+        } else if (requiresMainlandDock) {
+          if (adjMainlandLand < 1) continue;
+        }
         if (this.violatesSpacing(spriteKey, x, y, sz)) continue;
-        const score =
-          (preferEdge === 'coast' ? seaCount * 3 + (touchesSea ? 4 : 0) : 0) +
-          (opts.preferSea ? seaCount * 5 : 0) +
-          (preferEdge === 'water' ? (touchesWater ? 5 : 0) : 0) +
-          this.rng();
+
+        let score = this.rng();
+        if (requiresShorelineMainland) {
+          if (spriteKey === 'nat_beach_palm') {
+            score += (onMainlandGrass > 0 ? 18 : 6) + (touchesSea ? 6 : 3) + Math.min(3, adjMainlandGrass) * 2;
+          } else {
+            const straddlesShore = onMainlandGrass > 0 && (seaCount > 0 || waterCount > 0);
+            score += (straddlesShore ? 18 : 10) + Math.min(4, adjMainlandGrass) * 3 + (touchesSea || seaCount > 0 ? 4 : 3);
+          }
+        } else {
+          score +=
+            (preferEdge === 'coast' ? seaCount * 3 + (touchesSea ? 4 : 0) : 0) +
+            (opts.preferSea ? seaCount * 5 : 0) +
+            (preferEdge === 'water' ? (touchesWater ? 5 : 0) : 0);
+        }
         candidates.push({ x, y, score });
       }
     }
@@ -579,7 +655,6 @@ class MapBuilder {
   }
 
   violatesSpacing(spriteKey, gx, gy, sz) {
-    // 1. Never place two identical spriteKey buildings orthogonally adjacent
     for (let dy = 0; dy < sz; dy++) {
       for (let dx = 0; dx < sz; dx++) {
         const x = gx + dx;
@@ -594,7 +669,6 @@ class MapBuilder {
       }
     }
 
-    // 2. Limit consecutive tall buildings (city_apartment, city_dhaka_flat, city_office_tall) to at most 2
     if (TALL_BUILDINGS.has(spriteKey) && sz === 1) {
       const isTall = (x, y) => this.inBounds(x, y) && TALL_BUILDINGS.has(this.grid[y][x].spriteKey);
       let runX = 1;
@@ -608,7 +682,6 @@ class MapBuilder {
       if (runY >= 3) return true;
     }
 
-    // 3. Enforce minimum 7-tile Euclidean distance between duplicate utilities
     if (UTILITIES.has(spriteKey)) {
       const prev = this.utilityCoords.get(spriteKey) || [];
       for (const pt of prev) {
@@ -678,10 +751,8 @@ class MapBuilder {
       }
     }
     if (candidates.length === 0) return false;
-    // Prefer road-adjacent spots that satisfy spacing rules
     candidates.sort((a, b) => b.nearRoad - a.nearRoad);
     const topSlice = candidates.slice(0, Math.max(1, Math.min(28, Math.ceil(candidates.length * 0.55))));
-    // Try deterministic shuffled passes respecting spacing first
     for (let attempt = 0; attempt < topSlice.length; attempt++) {
       const pick = topSlice[Math.floor(this.rng() * topSlice.length)];
       if (this.tryPlaceCity(spriteKey, pick.x, pick.y, opts)) return true;
@@ -700,28 +771,24 @@ class MapBuilder {
     devLotCount = 8,
     targetFillRatio = 0.34,
   }) {
-    // 1. Place explicit 2x2 landmarks
     for (const spec of required2x2) {
       const { key, district = null, constructionDaysLeft = 0 } =
         typeof spec === 'string' ? { key: spec } : spec;
       this.placeLandmarkInDistrict(key, district, { constructionDaysLeft });
     }
 
-    // 2. Place explicit 1x1 required city sprites
     for (const spec of required1x1) {
       const { key, district = null, leasable = false, constructionDaysLeft = 0 } =
         typeof spec === 'string' ? { key: spec } : spec;
       this.placeLandmarkInDistrict(key, district, { leasable, constructionDaysLeft });
     }
 
-    // 3. Place pre-built constructing sites (ensuring 5-12 total)
     for (const cSpec of constructingSpecs) {
       this.placeLandmarkInDistrict(cSpec.key, cSpec.district || null, {
         constructionDaysLeft: cSpec.days,
       });
     }
 
-    // 4. Place clearly accessible roadside leasable storefronts across all 6 leasable keys
     let leasablePlaced = this.cityStructures.filter((s) => s.leasable).length;
     const roadSlots = [];
     for (let y = 1; y < this.size - 1; y++) {
@@ -731,7 +798,6 @@ class MapBuilder {
         }
       }
     }
-    // Shuffle roadSlots deterministically
     for (let i = roadSlots.length - 1; i > 0; i--) {
       const j = Math.floor(this.rng() * (i + 1));
       [roadSlots[i], roadSlots[j]] = [roadSlots[j], roadSlots[i]];
@@ -748,7 +814,6 @@ class MapBuilder {
       }
     }
 
-    // 5. Place city_dev_lot plots near roads in varied districts
     let devPlaced = 0;
     for (const slot of roadSlots) {
       if (devPlaced >= devLotCount) break;
@@ -760,7 +825,6 @@ class MapBuilder {
       }
     }
 
-    // 6. Populate street-facing organic district blocks while preserving open buildable land
     const totalEmpty = this.size * this.size;
     const maxStructures = Math.floor(totalEmpty * targetFillRatio);
 
@@ -786,7 +850,6 @@ class MapBuilder {
       }
     }
 
-    // 7. Break up border & canal edges with tree groves and flower gardens
     const borderCandidates = [];
     for (let y = 0; y < this.size; y++) {
       for (let x = 0; x < this.size; x++) {
@@ -805,7 +868,7 @@ class MapBuilder {
       const j = Math.floor(this.rng() * (i + 1));
       [borderCandidates[i], borderCandidates[j]] = [borderCandidates[j], borderCandidates[i]];
     }
-    const greeneryLimit = Math.min(borderCandidates.length, Math.floor(this.size * 0.9));
+    const greeneryLimit = Math.min(borderCandidates.length, Math.floor(this.size * 0.85));
     for (let i = 0; i < greeneryLimit; i++) {
       const { x, y } = borderCandidates[i];
       const primary = i % 3 === 0 ? 'city_flower_garden' : 'city_tree_grove';
@@ -831,10 +894,7 @@ class MapBuilder {
   }
 }
 
-/**
- * Lay out organic Bangladeshi road/goli network + stepped canal + chattar + open pockets.
- */
-function layoutOrganicSkeleton(b, config = {}) {
+function layoutOrganicSkeleton(b, cfg = {}) {
   const s = b.size;
   const aveX1 = Math.floor(s * 0.28);
   const aveX2 = Math.floor(s * 0.70);
@@ -843,64 +903,72 @@ function layoutOrganicSkeleton(b, config = {}) {
   const goliX1 = Math.floor(s * 0.48);
   const goliY1 = Math.floor(s * 0.49);
 
-  // Clean continuous canals (no tight bends pinching 1x1 puddles between roads!)
-  if (config.canal === 'horizontal') {
-    const cy = Math.min(s - 3, Math.max(aveY2 + 2, config.canalPos ?? Math.floor(s * 0.80)));
+  if (cfg.canal === 'horizontal') {
+    const cy = Math.min(s - 3, Math.max(aveY2 + 2, cfg.canalPos ?? Math.floor(s * 0.80)));
     const bendX = Math.floor((aveX1 + goliX1) / 2);
     b.addSteppedCanal(true, cy, 0, s - 1, bendX, 0);
-  } else if (config.canal === 'vertical') {
-    const cx = Math.min(s - 3, Math.max(aveX2 + 2, config.canalPos ?? Math.floor(s * 0.78)));
+  } else if (cfg.canal === 'vertical') {
+    const cx = Math.min(s - 3, Math.max(aveX2 + 2, cfg.canalPos ?? Math.floor(s * 0.78)));
     b.addSteppedCanal(false, cx, 0, s - 1, Math.floor(s * 0.5), 0);
-  } else if (config.canal === 'dual') {
+  } else if (cfg.canal === 'dual') {
     const cy = Math.min(s - 3, Math.max(aveY2 + 2, Math.floor(s * 0.80)));
     const cx = Math.min(s - 3, Math.max(aveX2 + 2, Math.floor(s * 0.78)));
     b.addSteppedCanal(true, cy, 0, s - 1, 5, 0);
     b.addSteppedCanal(false, cx, 0, cy, 5, 0);
+  } else if (cfg.canal === 'delta') {
+    // Braided delta channels dividing river islands and flowing south into the tidal sea mouth
+    const cyMid = Math.floor(s * 0.56);
+    const cxLeft = Math.floor(s * 0.36);
+    const cxRight = Math.floor(s * 0.76);
+    b.addSteppedCanal(true, cyMid, 0, s - 1, 5, 0);
+    b.addSteppedCanal(false, cxLeft, 0, s - 1, 5, 0);
+    b.addSteppedCanal(false, cxRight, Math.floor(s * 0.18), s - 1, 5, 0);
   }
 
-  // Main avenues (offset, non-uniform grid) + clean bridges over canals
-  b.addRoadSegment(aveX1, 1, aveX1, s - 2);
-  b.addRoadSegment(aveX2, 2, aveX2, s - 3);
+  const maxRoadY = cfg.southCoastDepth ? s - cfg.southCoastDepth - 1 : s - 2;
+  b.addRoadSegment(aveX1, 1, aveX1, maxRoadY);
+  b.addRoadSegment(aveX2, 2, aveX2, Math.min(maxRoadY, s - 3));
   b.addRoadSegment(1, aveY1, s - 2, aveY1);
-  b.addRoadSegment(2, aveY2, s - 3, aveY2);
+  b.addRoadSegment(2, Math.min(aveY2, maxRoadY), s - 3, Math.min(aveY2, maxRoadY));
 
-  // Offset neighborhood golis (side lanes, T-junctions & dead-end caps)
-  b.addRoadSegment(goliX1, 2, goliX1, aveY2);
+  if (cfg.coastalBoulevard && cfg.southCoastDepth) {
+    const blvdY = s - cfg.southCoastDepth - 1;
+    b.addRoadSegment(1, blvdY, s - 2, blvdY);
+  }
+
+  b.addRoadSegment(goliX1, 2, goliX1, Math.min(aveY2, maxRoadY));
   b.addRoadSegment(aveX1, goliY1, s - 4, goliY1);
   b.addRoadSegment(3, Math.floor(s * 0.14), aveX2, Math.floor(s * 0.14));
-  b.addRoadSegment(Math.floor(s * 0.14), aveY1, Math.floor(s * 0.14), s - 4);
-  b.addRoadSegment(aveX2, Math.floor(s * 0.85), s - 3, Math.floor(s * 0.85));
-
-  // Ensure zero orphan roads & zero 1x1 water puddles
-  b.sanitizeCanalsAndRoads();
-
-  // Small paved chattar plazas (1-2 per city, never giant blank gray rectangles)
-  b.addChattarPlaza(aveX1 + 2, aveY1 + 2, config.chattar1 || 'bd_botgach_chattar');
-  if (s >= 30) {
-    b.addChattarPlaza(aveX2 - 2, goliY1 - 2, config.chattar2 || 'city_plaza_fountain');
+  b.addRoadSegment(Math.floor(s * 0.14), aveY1, Math.floor(s * 0.14), Math.min(maxRoadY, s - 4));
+  if (!cfg.southCoastDepth) {
+    b.addRoadSegment(aveX2, Math.floor(s * 0.85), s - 3, Math.floor(s * 0.85));
   }
 
-  // Sidewalk ribbons near main intersection
+  b.sanitizeCanalsAndRoads();
+
+  b.addChattarPlaza(aveX1 + 2, aveY1 + 2, cfg.chattar1 || 'bd_botgach_chattar');
+  if (s >= 30) {
+    b.addChattarPlaza(aveX2 - 2, goliY1 - 2, cfg.chattar2 || 'city_plaza_fountain');
+  }
+
   for (let d = 1; d <= 3; d++) {
     b.addSidewalkTile(aveX1 - 1, aveY1 + d, 'sidewalk');
     b.addSidewalkTile(aveX2 + 1, aveY1 - d, 'sidewalk');
   }
 
-  // Guaranteed open empty_land buildable pockets (3x3, 2x2, 1x1)
-  b.reserveOpenPocket(aveX1 + 2, aveY2 - 4, 3);
+  b.reserveOpenPocket(aveX1 + 2, Math.min(aveY2, maxRoadY) - 4, 3);
   b.reserveOpenPocket(goliX1 + 2, aveY1 + 2, 2);
   b.reserveOpenPocket(3, aveY1 + 2, 2);
   if (s >= 32) {
     b.reserveOpenPocket(aveX2 + 2, aveY1 + 2, 3);
   }
 
-  // Guaranteed Waqf / Rent vacant_lot clusters (at least one 3x3, two 2x2, and three 1x1)
   b.placeVacantClusterNearest(3, Math.max(2, aveX1 - 3), Math.max(2, aveY1 - 3));
-  b.placeVacantClusterNearest(2, aveX2 - 3, aveY2 + 1);
+  b.placeVacantClusterNearest(2, aveX2 - 3, Math.min(aveY2 + 1, maxRoadY - 3));
   b.placeVacantClusterNearest(2, goliX1 - 2, goliY1 + 1);
   b.placeVacantClusterNearest(1, aveX1 + 1, aveY1 - 1);
   b.placeVacantClusterNearest(1, aveX2 + 1, goliY1 + 1);
-  b.placeVacantClusterNearest(1, goliX1 + 1, aveY2 - 1);
+  b.placeVacantClusterNearest(1, goliX1 + 1, Math.min(aveY2, maxRoadY) - 1);
 }
 
 function buildAllScenarios() {
@@ -917,20 +985,15 @@ function buildAllScenarios() {
       { x1: 11, y1: 0, x2: 21, y2: 21, district: 'quiet_suburbs' },
     ]);
 
-    // Clean continuous horizontal canal at y=18 (segments 7, 6, 7 across bridges at x=7 & x=14)
     b.addSteppedCanal(true, 18, 0, s - 1, 10, 0);
-
-    // Cozy mofussil cross-avenue skeleton
     b.addRoadSegment(7, 1, 7, s - 2);
     b.addRoadSegment(14, 1, 14, s - 2);
     b.addRoadSegment(1, 7, s - 2, 7);
     b.addRoadSegment(1, 14, s - 2, 14);
     b.sanitizeCanalsAndRoads();
 
-    // Small paved chattar with banyan tree gathering spot (11..13, 11..13)
     b.addChattarPlaza(12, 12, 'bd_botgach_chattar');
 
-    // Reserve key interactive tutorial target tiles BEFORE city fill
     const waterTile = { gx: 8, gy: 6 };
     const dawahTile = { gx: 5, gy: 6 };
     b.reserveOpenPocket(waterTile.gx, waterTile.gy, 1);
@@ -938,13 +1001,11 @@ function buildAllScenarios() {
     b.reserveOpenPocket(8, 5, 1);
     b.reserveOpenPocket(4, 6, 1);
 
-    // Fenced vacant Waqf lot cluster (2x2 at 8,8 right off main crossroads + two 1x1 roadside plots)
     if (!b.tryPlaceVacantCluster(8, 8, 2)) throw new Error('tutorial_0 2x2 vacant cluster failed');
     const waqfTile = { gx: 8, gy: 8 };
     if (!b.tryPlaceVacantCluster(12, 8, 1)) throw new Error('tutorial_0 1x1 vacant cluster 1 failed');
     if (!b.tryPlaceVacantCluster(6, 12, 1)) throw new Error('tutorial_0 1x1 vacant cluster 2 failed');
 
-    // Featured Bangladeshi landmark & leasable storefronts
     if (!b.tryPlaceCity('bd_pukur_ghat', 16, 10, { requireGrass: true })) throw new Error('tutorial_0 pukur failed');
     if (!b.tryPlaceCity('bd_mudir_dokan', 6, 6, { leasable: true, facing: 'sw' })) throw new Error('tutorial_0 lease1 failed');
     const leaseTile = { gx: 6, gy: 6 };
@@ -954,8 +1015,6 @@ function buildAllScenarios() {
     b.tryPlaceCity('bd_rickshaw_stand', 13, 6);
     b.tryPlaceCity('city_park', 16, 4, { requireGrass: true });
 
-    // Clean up any accidental road-less isolated sea pixels? No, sea bands are contiguous.
-    // Light cozy mofussil populate (keeps plenty of breathing room & clear sightlines)
     b.populateDistricts({
       required1x1: [
         { key: 'bd_tin_shed_house', district: 'low_income_residential' },
@@ -970,7 +1029,6 @@ function buildAllScenarios() {
       devLotCount: 4,
       targetFillRatio: 0.16,
     });
-    // Highland & rural border framing (zero overlap with tutorial hint tiles)
     b.placeNatureBorder('nat_paddy_field', { edge: 'north' });
     b.placeNatureBorder('nat_bamboo_grove', { edge: 'west' });
     b.placeNatureBorder('nat_rock_outcrop', { edge: 'north' });
@@ -984,12 +1042,7 @@ function buildAllScenarios() {
       size: s,
       titleKey: 'scenario.tutorial_0.title',
       briefKey: 'scenario.tutorial_0.brief',
-      tutorialHints: {
-        waterTile,
-        leaseTile,
-        waqfTile,
-        dawahTile,
-      },
+      tutorialHints: { waterTile, leaseTile, waqfTile, dawahTile },
       startingStats: {
         funds: 8500, trust: 22, ikhlas: 78, oldMuslims: 35, newMuslims: 1, targetOldMuslimBenchmark: 70,
       },
@@ -1010,7 +1063,7 @@ function buildAllScenarios() {
   }
 
   // -------------------------------------------------------------------------
-  // Scenario 1: The Quiet Mofussil (26x26)
+  // Scenario 1: The Quiet Mofussil (26x26) — Pop 2,500
   // -------------------------------------------------------------------------
   {
     const s = 26;
@@ -1056,7 +1109,7 @@ function buildAllScenarios() {
       titleKey: 'scenario.s1.title',
       briefKey: 'scenario.s1.brief',
       startingStats: {
-        funds: 9000, trust: 28, ikhlas: 75, oldMuslims: 45, newMuslims: 2, targetOldMuslimBenchmark: 140,
+        funds: 9500, trust: 28, ikhlas: 75, oldMuslims: 45, newMuslims: 2, targetOldMuslimBenchmark: 135,
       },
       bank: { facilityAmount: 3000, voluntaryOptions: [1500, 3000] },
       initialUnlockedBuildings: ['musalla', 'water_station', 'food_tent', 'dawah_stall', 'waqf_shop', 'maktab'],
@@ -1069,7 +1122,7 @@ function buildAllScenarios() {
       victoryTargets: {
         popularity: 2500,
         trust: 40,
-        oldMuslims: 140,
+        oldMuslims: 135,
         newMuslims: 12,
         requiredBuildings: [
           { id: 'neighborhood_masjid', count: 1 },
@@ -1082,11 +1135,86 @@ function buildAllScenarios() {
   }
 
   // -------------------------------------------------------------------------
-  // Scenario 2: Concrete & Commuters (28x28)
+  // Scenario 2: Emerald Terraces / পান্না উপত্যকা (28x28 Highland Tea Biome) — Pop 5,500
   // -------------------------------------------------------------------------
   {
     const s = 28;
-    const b = new MapBuilder('s2', s, 'commercial_hub', [
+    const b = new MapBuilder('s2', s, 'low_income_residential', [
+      { x1: 0, y1: 0, x2: 13, y2: 13, district: 'quiet_suburbs' },
+      { x1: 14, y1: 0, x2: 27, y2: 13, district: 'commercial_hub' },
+      { x1: 0, y1: 14, x2: 15, y2: 27, district: 'low_income_residential' },
+      { x1: 16, y1: 14, x2: 27, y2: 27, district: 'quiet_suburbs' },
+    ]);
+    layoutOrganicSkeleton(b, { canal: 'horizontal', canalPos: 21, chattar1: 'bd_botgach_chattar' });
+    enrichNatureForScenario(b, 's2');
+    b.populateDistricts({
+      required2x2: [
+        { key: 'bd_kacha_bazar', district: 'low_income_residential' },
+        { key: 'bd_pukur_ghat', district: 'quiet_suburbs' },
+      ],
+      required1x1: [
+        { key: 'bd_tin_shed_house', district: 'low_income_residential' },
+        { key: 'bd_tong_stall', district: 'low_income_residential' },
+        { key: 'bd_mudir_dokan', district: 'low_income_residential', leasable: true },
+        { key: 'bd_pharmacy_corner', district: 'commercial_hub', leasable: true },
+        { key: 'city_house_suburban', district: 'quiet_suburbs' },
+        { key: 'city_water_tower', district: 'low_income_residential' },
+      ],
+      leasableCount: 8,
+      constructingSpecs: [
+        { key: 'bd_tin_shed_house', district: 'low_income_residential', days: 2 },
+        { key: 'city_house_suburban', district: 'quiet_suburbs', days: 3 },
+        { key: 'bd_mudir_dokan', district: 'low_income_residential', days: 4 },
+        { key: 'city_community_center', district: 'quiet_suburbs', days: 6 },
+        { key: 'city_shop', district: 'commercial_hub', days: 3 },
+      ],
+      devLotCount: 7,
+      targetFillRatio: 0.25,
+    });
+
+    scenarios.push({
+      id: 's2',
+      order: 2,
+      isEndless: false,
+      size: s,
+      titleKey: 'scenario.s2.title',
+      briefKey: 'scenario.s2.brief',
+      startingStats: {
+        funds: 11500, trust: 26, ikhlas: 76, oldMuslims: 55, newMuslims: 3, targetOldMuslimBenchmark: 185,
+      },
+      bank: { facilityAmount: 3800, voluntaryOptions: [1900, 3800] },
+      initialUnlockedBuildings: [
+        'musalla', 'maktab', 'water_station', 'food_tent', 'medical_outpost',
+        'dawah_stall', 'waqf_shop', 'waqf_bakery',
+      ],
+      progressiveUnlocks: [
+        { popularity: 800, trust: 0, unlock: ['neighborhood_masjid', 'inquiry_desk', 'library_annex', 'relief_depot', 'support_office'] },
+        { popularity: 2200, trust: 0, unlock: ['new_muslim_hub', 'print_room', 'workshop_hall', 'iftar_pavilion', 'waqf_apartment'] },
+        { popularity: 3800, trust: 0, unlock: ['mahfil_stage', 'grand_masjid'] },
+      ],
+      victoryTargets: {
+        popularity: 5500,
+        trust: 46,
+        oldMuslims: 195,
+        newMuslims: 18,
+        requiredBuildings: [
+          { id: 'water_station', count: 2 },
+          { id: 'medical_outpost', count: 1 },
+          { id: 'maktab', count: 1 },
+          { id: 'waqf_shop', count: 2 },
+        ],
+        maintainedStandards: { ikhlas: 76, noBankDefault: true },
+      },
+      map: b.buildMapPayload(),
+    });
+  }
+
+  // -------------------------------------------------------------------------
+  // Scenario 3: Concrete & Commuters (28x28) — Pop 8,500
+  // -------------------------------------------------------------------------
+  {
+    const s = 28;
+    const b = new MapBuilder('s3', s, 'commercial_hub', [
       { x1: 0, y1: 0, x2: 17, y2: 17, district: 'commercial_hub' },
       { x1: 18, y1: 0, x2: 27, y2: 13, district: 'university_quarter' },
       { x1: 0, y1: 18, x2: 14, y2: 27, district: 'low_income_residential' },
@@ -1121,14 +1249,14 @@ function buildAllScenarios() {
     });
 
     scenarios.push({
-      id: 's2',
-      order: 2,
+      id: 's3',
+      order: 3,
       isEndless: false,
       size: s,
-      titleKey: 'scenario.s2.title',
-      briefKey: 'scenario.s2.brief',
+      titleKey: 'scenario.s3.title',
+      briefKey: 'scenario.s3.brief',
       startingStats: {
-        funds: 14000, trust: 30, ikhlas: 70, oldMuslims: 85, newMuslims: 5, targetOldMuslimBenchmark: 220,
+        funds: 13500, trust: 30, ikhlas: 72, oldMuslims: 85, newMuslims: 5, targetOldMuslimBenchmark: 210,
       },
       bank: { facilityAmount: 4500, voluntaryOptions: [2000, 4500] },
       initialUnlockedBuildings: [
@@ -1136,15 +1264,15 @@ function buildAllScenarios() {
         'medical_outpost', 'dawah_stall', 'inquiry_desk', 'waqf_shop', 'waqf_bakery', 'support_office',
       ],
       progressiveUnlocks: [
-        { popularity: 1500, trust: 0, unlock: ['neighborhood_masjid', 'relief_depot', 'print_room', 'mahfil_stage'] },
-        { popularity: 3500, trust: 0, unlock: ['new_muslim_hub', 'iftar_pavilion', 'workshop_hall', 'waqf_apartment'] },
-        { popularity: 6000, trust: 0, unlock: ['grand_masjid'] },
+        { popularity: 1400, trust: 0, unlock: ['neighborhood_masjid', 'relief_depot', 'print_room', 'mahfil_stage'] },
+        { popularity: 3200, trust: 0, unlock: ['new_muslim_hub', 'iftar_pavilion', 'workshop_hall', 'waqf_apartment'] },
+        { popularity: 5500, trust: 0, unlock: ['grand_masjid'] },
       ],
       victoryTargets: {
-        popularity: 10000,
+        popularity: 8500,
         trust: 50,
-        oldMuslims: 300,
-        newMuslims: 32,
+        oldMuslims: 255,
+        newMuslims: 26,
         requiredBuildings: [
           { id: 'musalla', count: 4 },
           { id: 'library_annex', count: 1 },
@@ -1157,11 +1285,11 @@ function buildAllScenarios() {
   }
 
   // -------------------------------------------------------------------------
-  // Scenario 3: Lanes of Old Town (28x28)
+  // Scenario 4: Lanes of Old Town (28x28) — Pop 11,500
   // -------------------------------------------------------------------------
   {
     const s = 28;
-    const b = new MapBuilder('s3', s, 'high_skepticism', [
+    const b = new MapBuilder('s4', s, 'high_skepticism', [
       { x1: 0, y1: 0, x2: 14, y2: 14, district: 'high_skepticism' },
       { x1: 15, y1: 0, x2: 27, y2: 14, district: 'commercial_hub' },
       { x1: 0, y1: 15, x2: 15, y2: 27, district: 'low_income_residential' },
@@ -1196,29 +1324,29 @@ function buildAllScenarios() {
     });
 
     scenarios.push({
-      id: 's3',
-      order: 3,
+      id: 's4',
+      order: 4,
       isEndless: false,
       size: s,
-      titleKey: 'scenario.s3.title',
-      briefKey: 'scenario.s3.brief',
+      titleKey: 'scenario.s4.title',
+      briefKey: 'scenario.s4.brief',
       startingStats: {
-        funds: 13500, trust: 32, ikhlas: 74, oldMuslims: 120, newMuslims: 4, targetOldMuslimBenchmark: 260,
+        funds: 14000, trust: 30, ikhlas: 74, oldMuslims: 110, newMuslims: 4, targetOldMuslimBenchmark: 250,
       },
-      bank: { facilityAmount: 4500, voluntaryOptions: [2000, 4500] },
+      bank: { facilityAmount: 4500, voluntaryOptions: [2200, 4500] },
       initialUnlockedBuildings: [
         'musalla', 'neighborhood_masjid', 'maktab', 'library_annex', 'food_tent',
         'water_station', 'medical_outpost', 'relief_depot', 'dawah_stall',
         'inquiry_desk', 'waqf_shop', 'waqf_bakery', 'support_office',
       ],
       progressiveUnlocks: [
-        { popularity: 2500, trust: 0, unlock: ['print_room', 'mahfil_stage', 'iftar_pavilion', 'workshop_hall'] },
-        { popularity: 5500, trust: 0, unlock: ['new_muslim_hub', 'waqf_apartment', 'grand_masjid'] },
+        { popularity: 2400, trust: 0, unlock: ['print_room', 'mahfil_stage', 'iftar_pavilion', 'workshop_hall'] },
+        { popularity: 5200, trust: 0, unlock: ['new_muslim_hub', 'waqf_apartment', 'grand_masjid'] },
       ],
       victoryTargets: {
-        popularity: 12500,
-        trust: 55,
-        oldMuslims: 360,
+        popularity: 11500,
+        trust: 54,
+        oldMuslims: 320,
         newMuslims: 28,
         requiredBuildings: [
           { id: 'waqf_bakery', count: 1 },
@@ -1232,18 +1360,18 @@ function buildAllScenarios() {
   }
 
   // -------------------------------------------------------------------------
-  // Scenario 4: Campus of Questions (30x30)
+  // Scenario 5: Campus of Questions (30x30) — Pop 15,000
   // -------------------------------------------------------------------------
   {
     const s = 30;
-    const b = new MapBuilder('s4', s, 'university_quarter', [
+    const b = new MapBuilder('s5', s, 'university_quarter', [
       { x1: 0, y1: 0, x2: 17, y2: 17, district: 'university_quarter' },
       { x1: 18, y1: 0, x2: 29, y2: 14, district: 'commercial_hub' },
       { x1: 0, y1: 18, x2: 14, y2: 29, district: 'quiet_suburbs' },
       { x1: 15, y1: 15, x2: 29, y2: 29, district: 'high_skepticism' },
     ]);
     layoutOrganicSkeleton(b, { canal: 'horizontal', canalPos: 21, chattar1: 'city_plaza_fountain', chattar2: 'bd_botgach_chattar' });
-    enrichNatureForScenario(b, 's4');
+    enrichNatureForScenario(b, 's5');
     b.populateDistricts({
       required2x2: [
         { key: 'city_university_hall', district: 'university_quarter' },
@@ -1271,15 +1399,15 @@ function buildAllScenarios() {
     });
 
     scenarios.push({
-      id: 's4',
-      order: 4,
+      id: 's5',
+      order: 5,
       isEndless: false,
       size: s,
-      titleKey: 'scenario.s4.title',
-      briefKey: 'scenario.s4.brief',
-      rules: { examWeekBias: true, noisePenaltyMultiplier: 1.4 },
+      titleKey: 'scenario.s5.title',
+      briefKey: 'scenario.s5.brief',
+      rules: { examWeekBias: true, noisePenaltyMultiplier: 1.35 },
       startingStats: {
-        funds: 15000, trust: 24, ikhlas: 75, oldMuslims: 70, newMuslims: 6, targetOldMuslimBenchmark: 240,
+        funds: 15000, trust: 25, ikhlas: 75, oldMuslims: 75, newMuslims: 6, targetOldMuslimBenchmark: 240,
       },
       bank: { facilityAmount: 5000, voluntaryOptions: [2500, 5000] },
       initialUnlockedBuildings: [
@@ -1289,13 +1417,13 @@ function buildAllScenarios() {
       ],
       progressiveUnlocks: [
         { popularity: 3500, trust: 0, unlock: ['workshop_hall', 'iftar_pavilion', 'mahfil_stage', 'waqf_apartment'] },
-        { popularity: 8000, trust: 0, unlock: ['grand_masjid'] },
+        { popularity: 7500, trust: 0, unlock: ['grand_masjid'] },
       ],
       victoryTargets: {
-        popularity: 16000,
-        trust: 58,
-        oldMuslims: 290,
-        newMuslims: 55,
+        popularity: 15000,
+        trust: 57,
+        oldMuslims: 285,
+        newMuslims: 48,
         requiredBuildings: [
           { id: 'library_annex', count: 2 },
           { id: 'inquiry_desk', count: 2 },
@@ -1309,11 +1437,11 @@ function buildAllScenarios() {
   }
 
   // -------------------------------------------------------------------------
-  // Scenario 5: After the Monsoon (30x30)
+  // Scenario 6: After the Monsoon (30x30) — Pop 18,000
   // -------------------------------------------------------------------------
   {
     const s = 30;
-    const b = new MapBuilder('s5', s, 'low_income_residential', [
+    const b = new MapBuilder('s6', s, 'low_income_residential', [
       { x1: 0, y1: 0, x2: 18, y2: 18, district: 'low_income_residential' },
       { x1: 19, y1: 0, x2: 29, y2: 15, district: 'commercial_hub' },
       { x1: 0, y1: 19, x2: 15, y2: 29, district: 'high_skepticism' },
@@ -1321,7 +1449,7 @@ function buildAllScenarios() {
     ]);
     layoutOrganicSkeleton(b, { canal: 'dual', chattar1: 'bd_botgach_chattar', chattar2: 'city_plaza_fountain' });
     b.addSeaBand('south', 3);
-    enrichNatureForScenario(b, 's5');
+    enrichNatureForScenario(b, 's6');
     b.populateDistricts({
       required2x2: [
         { key: 'bd_pukur_ghat', district: 'quiet_suburbs' },
@@ -1348,15 +1476,15 @@ function buildAllScenarios() {
     });
 
     scenarios.push({
-      id: 's5',
-      order: 5,
+      id: 's6',
+      order: 6,
       isEndless: false,
       size: s,
-      titleKey: 'scenario.s5.title',
-      briefKey: 'scenario.s5.brief',
+      titleKey: 'scenario.s6.title',
+      briefKey: 'scenario.s6.brief',
       rules: { frequentMonsoon: true },
       startingStats: {
-        funds: 14500, trust: 22, ikhlas: 80, oldMuslims: 95, newMuslims: 3, targetOldMuslimBenchmark: 260,
+        funds: 15500, trust: 22, ikhlas: 80, oldMuslims: 95, newMuslims: 4, targetOldMuslimBenchmark: 255,
       },
       bank: { facilityAmount: 5500, voluntaryOptions: [2500, 5500] },
       initialUnlockedBuildings: [
@@ -1371,8 +1499,8 @@ function buildAllScenarios() {
       ],
       victoryTargets: {
         popularity: 18000,
-        trust: 62,
-        oldMuslims: 350,
+        trust: 60,
+        oldMuslims: 340,
         newMuslims: 35,
         requiredBuildings: [
           { id: 'relief_depot', count: 2 },
@@ -1380,18 +1508,107 @@ function buildAllScenarios() {
           { id: 'water_station', count: 3 },
           { id: 'neighborhood_masjid', count: 1 },
         ],
-        maintainedStandards: { ikhlas: 82, noBankDefault: true },
+        maintainedStandards: { ikhlas: 80, noBankDefault: true },
       },
       map: b.buildMapPayload(),
     });
   }
 
   // -------------------------------------------------------------------------
-  // Scenario 6: Softening Hearts (30x30)
+  // Scenario 7: Golden Shoreline / সোনালী উপকূল (32x32 Coastal Boulevard Biome) — Pop 21,500
+  // -------------------------------------------------------------------------
+  {
+    const s = 32;
+    const b = new MapBuilder('s7', s, 'commercial_hub', [
+      { x1: 0, y1: 0, x2: 15, y2: 14, district: 'quiet_suburbs' },
+      { x1: 16, y1: 0, x2: 31, y2: 14, district: 'university_quarter' },
+      { x1: 0, y1: 15, x2: 21, y2: 31, district: 'commercial_hub' },
+      { x1: 22, y1: 15, x2: 31, y2: 31, district: 'low_income_residential' },
+    ]);
+    layoutOrganicSkeleton(b, {
+      canal: 'vertical',
+      canalPos: 24,
+      southCoastDepth: 4,
+      coastalBoulevard: true,
+      chattar1: 'city_plaza_fountain',
+      chattar2: 'bd_botgach_chattar',
+    });
+    b.addSeaBand('south', 3);
+    b.addClockChattar(Math.floor(s * 0.48), Math.floor(s * 0.62));
+    enrichNatureForScenario(b, 's7');
+    b.populateDistricts({
+      required2x2: [
+        { key: 'city_shopping_arcade', district: 'commercial_hub' },
+        { key: 'city_duplex_villa', district: 'quiet_suburbs' },
+        { key: 'bd_kacha_bazar', district: 'low_income_residential' },
+      ],
+      required1x1: [
+        { key: 'bd_biryani_hotel', district: 'commercial_hub' },
+        { key: 'bd_tong_stall', district: 'commercial_hub' },
+        { key: 'city_bus_stop', district: 'commercial_hub' },
+        { key: 'bd_rickshaw_stand', district: 'commercial_hub' },
+        { key: 'city_shop', district: 'commercial_hub', leasable: true },
+        { key: 'city_bookstore_shop', district: 'university_quarter', leasable: true },
+      ],
+      leasableCount: 11,
+      constructingSpecs: [
+        { key: 'city_shopping_arcade', district: 'commercial_hub', days: 7 },
+        { key: 'city_office_tall', district: 'commercial_hub', days: 5 },
+        { key: 'city_duplex_villa', district: 'quiet_suburbs', days: 6 },
+        { key: 'bd_biryani_hotel', district: 'commercial_hub', days: 3 },
+        { key: 'city_shop', district: 'commercial_hub', days: 2 },
+        { key: 'bd_tin_shed_house', district: 'low_income_residential', days: 4 },
+      ],
+      devLotCount: 8,
+      targetFillRatio: 0.30,
+    });
+
+    scenarios.push({
+      id: 's7',
+      order: 7,
+      isEndless: false,
+      size: s,
+      titleKey: 'scenario.s7.title',
+      briefKey: 'scenario.s7.brief',
+      rules: { riyaPenaltyMultiplier: 1.35 },
+      startingStats: {
+        funds: 16500, trust: 27, ikhlas: 78, oldMuslims: 100, newMuslims: 6, targetOldMuslimBenchmark: 290,
+      },
+      bank: { facilityAmount: 5500, voluntaryOptions: [2800, 5500] },
+      initialUnlockedBuildings: [
+        'musalla', 'neighborhood_masjid', 'maktab', 'library_annex', 'food_tent',
+        'water_station', 'medical_outpost', 'relief_depot', 'support_office',
+        'dawah_stall', 'inquiry_desk', 'new_muslim_hub', 'print_room',
+        'waqf_shop', 'waqf_bakery', 'waqf_apartment',
+      ],
+      progressiveUnlocks: [
+        { popularity: 4500, trust: 0, unlock: ['iftar_pavilion', 'workshop_hall', 'mahfil_stage'] },
+        { popularity: 10000, trust: 0, unlock: ['grand_masjid'] },
+      ],
+      victoryTargets: {
+        popularity: 21500,
+        ikhlasMilestone: 86,
+        trust: 62,
+        oldMuslims: 390,
+        newMuslims: 45,
+        requiredBuildings: [
+          { id: 'waqf_shop', count: 3 },
+          { id: 'waqf_bakery', count: 1 },
+          { id: 'inquiry_desk', count: 2 },
+          { id: 'neighborhood_masjid', count: 1 },
+        ],
+        maintainedStandards: { ikhlas: 80, noBankDefault: true },
+      },
+      map: b.buildMapPayload(),
+    });
+  }
+
+  // -------------------------------------------------------------------------
+  // Scenario 8: Softening Hearts (30x30) — Pop 24,000 (8% Starting Trust)
   // -------------------------------------------------------------------------
   {
     const s = 30;
-    const b = new MapBuilder('s6', s, 'high_skepticism', [
+    const b = new MapBuilder('s8', s, 'high_skepticism', [
       { x1: 0, y1: 0, x2: 18, y2: 18, district: 'high_skepticism' },
       { x1: 19, y1: 0, x2: 29, y2: 14, district: 'commercial_hub' },
       { x1: 0, y1: 19, x2: 15, y2: 29, district: 'low_income_residential' },
@@ -1423,14 +1640,14 @@ function buildAllScenarios() {
     });
 
     scenarios.push({
-      id: 's6',
-      order: 6,
+      id: 's8',
+      order: 8,
       isEndless: false,
       size: s,
-      titleKey: 'scenario.s6.title',
-      briefKey: 'scenario.s6.brief',
+      titleKey: 'scenario.s8.title',
+      briefKey: 'scenario.s8.brief',
       startingStats: {
-        funds: 16000, trust: 8, ikhlas: 80, oldMuslims: 20, newMuslims: 0, targetOldMuslimBenchmark: 220,
+        funds: 17000, trust: 8, ikhlas: 80, oldMuslims: 25, newMuslims: 0, targetOldMuslimBenchmark: 230,
       },
       bank: { facilityAmount: 6000, voluntaryOptions: [3000, 6000] },
       initialUnlockedBuildings: [
@@ -1444,11 +1661,12 @@ function buildAllScenarios() {
         { popularity: 10000, trust: 35, unlock: ['grand_masjid'] },
       ],
       victoryTargets: {
-        popularity: 20000,
+        popularity: 24000,
         trust: 58,
-        oldMuslims: 280,
-        newMuslims: 60,
+        oldMuslims: 300,
+        newMuslims: 55,
         requiredBuildings: [
+          { id: 'support_office', count: 1 },
           { id: 'new_muslim_hub', count: 1 },
           { id: 'grand_masjid', count: 1 },
         ],
@@ -1459,11 +1677,11 @@ function buildAllScenarios() {
   }
 
   // -------------------------------------------------------------------------
-  // Scenario 7: The Industrial Shift (32x32)
+  // Scenario 9: The Industrial Shift (32x32) — Pop 28,000
   // -------------------------------------------------------------------------
   {
     const s = 32;
-    const b = new MapBuilder('s7', s, 'low_income_residential', [
+    const b = new MapBuilder('s9', s, 'low_income_residential', [
       { x1: 0, y1: 0, x2: 16, y2: 16, district: 'high_skepticism' },
       { x1: 17, y1: 0, x2: 31, y2: 16, district: 'commercial_hub' },
       { x1: 0, y1: 17, x2: 18, y2: 31, district: 'low_income_residential' },
@@ -1471,7 +1689,7 @@ function buildAllScenarios() {
     ]);
     layoutOrganicSkeleton(b, { canal: 'horizontal', canalPos: 23, chattar1: 'bd_botgach_chattar', chattar2: 'city_plaza_fountain' });
     b.addSeaBand('east', 3);
-    enrichNatureForScenario(b, 's7');
+    enrichNatureForScenario(b, 's9');
     b.populateDistricts({
       required2x2: [
         { key: 'city_warehouse_godown', district: 'high_skepticism' },
@@ -1500,14 +1718,14 @@ function buildAllScenarios() {
     });
 
     scenarios.push({
-      id: 's7',
-      order: 7,
+      id: 's9',
+      order: 9,
       isEndless: false,
       size: s,
-      titleKey: 'scenario.s7.title',
-      briefKey: 'scenario.s7.brief',
+      titleKey: 'scenario.s9.title',
+      briefKey: 'scenario.s9.brief',
       startingStats: {
-        funds: 17500, trust: 26, ikhlas: 75, oldMuslims: 105, newMuslims: 5, targetOldMuslimBenchmark: 320,
+        funds: 18000, trust: 25, ikhlas: 76, oldMuslims: 110, newMuslims: 5, targetOldMuslimBenchmark: 320,
       },
       bank: { facilityAmount: 6500, voluntaryOptions: [3000, 6500] },
       initialUnlockedBuildings: [
@@ -1518,13 +1736,13 @@ function buildAllScenarios() {
       ],
       progressiveUnlocks: [
         { popularity: 3500, trust: 0, unlock: ['new_muslim_hub', 'iftar_pavilion', 'mahfil_stage'] },
-        { popularity: 9000, trust: 0, unlock: ['grand_masjid'] },
+        { popularity: 9500, trust: 0, unlock: ['grand_masjid'] },
       ],
       victoryTargets: {
-        popularity: 24000,
-        trust: 62,
+        popularity: 28000,
+        trust: 63,
         oldMuslims: 450,
-        newMuslims: 55,
+        newMuslims: 58,
         requiredBuildings: [
           { id: 'support_office', count: 2 },
           { id: 'waqf_apartment', count: 1 },
@@ -1537,18 +1755,18 @@ function buildAllScenarios() {
   }
 
   // -------------------------------------------------------------------------
-  // Scenario 8: Suburban Quietude (32x32)
+  // Scenario 10: Suburban Quietude (32x32) — Pop 32,000 (92% Ikhlas)
   // -------------------------------------------------------------------------
   {
     const s = 32;
-    const b = new MapBuilder('s8', s, 'quiet_suburbs', [
+    const b = new MapBuilder('s10', s, 'quiet_suburbs', [
       { x1: 0, y1: 0, x2: 19, y2: 19, district: 'quiet_suburbs' },
       { x1: 20, y1: 0, x2: 31, y2: 15, district: 'university_quarter' },
       { x1: 0, y1: 20, x2: 15, y2: 31, district: 'commercial_hub' },
       { x1: 16, y1: 16, x2: 31, y2: 31, district: 'quiet_suburbs' },
     ]);
     layoutOrganicSkeleton(b, { canal: 'vertical', canalPos: 23, chattar1: 'bd_botgach_chattar', chattar2: 'city_plaza_fountain' });
-    enrichNatureForScenario(b, 's8');
+    enrichNatureForScenario(b, 's10');
     b.populateDistricts({
       required2x2: [
         { key: 'city_duplex_villa', district: 'quiet_suburbs' },
@@ -1576,25 +1794,25 @@ function buildAllScenarios() {
     });
 
     scenarios.push({
-      id: 's8',
-      order: 8,
+      id: 's10',
+      order: 10,
       isEndless: false,
       size: s,
-      titleKey: 'scenario.s8.title',
-      briefKey: 'scenario.s8.brief',
-      rules: { noisePenaltyMultiplier: 1.6, riyaPenaltyMultiplier: 1.5 },
+      titleKey: 'scenario.s10.title',
+      briefKey: 'scenario.s10.brief',
+      rules: { noisePenaltyMultiplier: 1.55, riyaPenaltyMultiplier: 1.45 },
       startingStats: {
-        funds: 19000, trust: 20, ikhlas: 76, oldMuslims: 90, newMuslims: 4, targetOldMuslimBenchmark: 340,
+        funds: 19500, trust: 22, ikhlas: 77, oldMuslims: 95, newMuslims: 5, targetOldMuslimBenchmark: 340,
       },
       bank: { facilityAmount: 7000, voluntaryOptions: [3500, 7000] },
       initialUnlockedBuildings: [...ALL_20_PLAYER],
       progressiveUnlocks: [],
       victoryTargets: {
-        popularity: 28000,
+        popularity: 32000,
         ikhlasMilestone: 92,
         trust: 68,
-        oldMuslims: 480,
-        newMuslims: 75,
+        oldMuslims: 490,
+        newMuslims: 72,
         requiredBuildings: [
           { id: 'maktab', count: 2 },
           { id: 'neighborhood_masjid', count: 2 },
@@ -1607,11 +1825,90 @@ function buildAllScenarios() {
   }
 
   // -------------------------------------------------------------------------
-  // Scenario 9: Stewards of Waqf (34x34) — Pre-existing strained network
+  // Scenario 11: Tidal Mangroves / বাদাবন মোহনা (34x34 Delta Estuary Biome) — Pop 38,000
   // -------------------------------------------------------------------------
   {
     const s = 34;
-    const b = new MapBuilder('s9', s, 'commercial_hub', [
+    const b = new MapBuilder('s11', s, 'low_income_residential', [
+      { x1: 0, y1: 0, x2: 12, y2: 18, district: 'commercial_hub' },
+      { x1: 13, y1: 0, x2: 25, y2: 18, district: 'low_income_residential' },
+      { x1: 26, y1: 0, x2: 33, y2: 18, district: 'quiet_suburbs' },
+      { x1: 0, y1: 19, x2: 16, y2: 33, district: 'high_skepticism' },
+      { x1: 17, y1: 19, x2: 33, y2: 33, district: 'low_income_residential' },
+    ]);
+    layoutOrganicSkeleton(b, {
+      canal: 'delta',
+      southCoastDepth: 4,
+      chattar1: 'bd_botgach_chattar',
+      chattar2: 'city_plaza_fountain',
+    });
+    b.addSeaBand('south', 4);
+    enrichNatureForScenario(b, 's11');
+    b.populateDistricts({
+      required2x2: [
+        { key: 'bd_kacha_bazar', district: 'low_income_residential' },
+        { key: 'bd_pukur_ghat', district: 'quiet_suburbs' },
+        { key: 'city_warehouse_godown', district: 'high_skepticism' },
+      ],
+      required1x1: [
+        { key: 'bd_tin_shed_house', district: 'low_income_residential' },
+        { key: 'bd_tin_shed_house', district: 'low_income_residential' },
+        { key: 'bd_tong_stall', district: 'low_income_residential' },
+        { key: 'city_water_tower', district: 'low_income_residential' },
+        { key: 'bd_mudir_dokan', district: 'low_income_residential', leasable: true },
+        { key: 'bd_tailor_laundry', district: 'high_skepticism', leasable: true },
+      ],
+      leasableCount: 10,
+      constructingSpecs: [
+        { key: 'bd_tin_shed_house', district: 'low_income_residential', days: 2 },
+        { key: 'city_tenement_row', district: 'low_income_residential', days: 4 },
+        { key: 'city_water_tower', district: 'low_income_residential', days: 5 },
+        { key: 'bd_kacha_bazar', district: 'commercial_hub', days: 7 },
+        { key: 'city_house_suburban', district: 'quiet_suburbs', days: 3 },
+        { key: 'city_old_town_bari', district: 'high_skepticism', days: 6 },
+      ],
+      devLotCount: 9,
+      targetFillRatio: 0.27,
+    });
+
+    scenarios.push({
+      id: 's11',
+      order: 11,
+      isEndless: false,
+      size: s,
+      titleKey: 'scenario.s11.title',
+      briefKey: 'scenario.s11.brief',
+      rules: { frequentMonsoon: true },
+      startingStats: {
+        funds: 18500, trust: 21, ikhlas: 79, oldMuslims: 115, newMuslims: 6, targetOldMuslimBenchmark: 380,
+      },
+      bank: { facilityAmount: 7000, voluntaryOptions: [3500, 7000] },
+      initialUnlockedBuildings: [...ALL_20_PLAYER],
+      progressiveUnlocks: [],
+      victoryTargets: {
+        popularity: 38000,
+        trust: 66,
+        minDistrictTrust: 52,
+        oldMuslims: 540,
+        newMuslims: 80,
+        requiredBuildings: [
+          { id: 'relief_depot', count: 2 },
+          { id: 'medical_outpost', count: 2 },
+          { id: 'water_station', count: 2 },
+          { id: 'waqf_apartment', count: 1 },
+        ],
+        maintainedStandards: { ikhlas: 82, noBankDefault: true },
+      },
+      map: b.buildMapPayload(),
+    });
+  }
+
+  // -------------------------------------------------------------------------
+  // Scenario 12: Stewards of Waqf (34x34) — Turnaround to 100% Waqf Self-Sufficiency — Pop 45,000
+  // -------------------------------------------------------------------------
+  {
+    const s = 34;
+    const b = new MapBuilder('s12', s, 'commercial_hub', [
       { x1: 0, y1: 0, x2: 16, y2: 16, district: 'commercial_hub' },
       { x1: 17, y1: 0, x2: 33, y2: 16, district: 'low_income_residential' },
       { x1: 0, y1: 17, x2: 16, y2: 33, district: 'university_quarter' },
@@ -1652,21 +1949,21 @@ function buildAllScenarios() {
     });
 
     scenarios.push({
-      id: 's9',
-      order: 9,
+      id: 's12',
+      order: 12,
       isEndless: false,
       size: s,
-      titleKey: 'scenario.s9.title',
-      briefKey: 'scenario.s9.brief',
+      titleKey: 'scenario.s12.title',
+      briefKey: 'scenario.s12.brief',
       startingStats: {
-        funds: 5500, trust: 34, ikhlas: 78, oldMuslims: 150, newMuslims: 10, targetOldMuslimBenchmark: 420,
+        funds: 6500, trust: 34, ikhlas: 78, oldMuslims: 150, newMuslims: 10, targetOldMuslimBenchmark: 420,
       },
       bank: { facilityAmount: 8000, voluntaryOptions: [4000, 8000] },
       initialUnlockedBuildings: [...ALL_20_PLAYER],
       progressiveUnlocks: [],
       initialPlayerBuildings: b.initialPlayerBuildings,
       victoryTargets: {
-        popularity: 36000,
+        popularity: 45000,
         trust: 70,
         oldMuslims: 620,
         newMuslims: 95,
@@ -1679,11 +1976,11 @@ function buildAllScenarios() {
   }
 
   // -------------------------------------------------------------------------
-  // Scenario 10 (GRAND FINALE): Beacon of Bengal (বাংলার আলোকবর্তিকা) — The Complete Amanah (38x38)
+  // Scenario 13 (GRAND FINALE): Beacon of Bengal / বাংলার আলোকবর্তিকা — The Complete Amanah (38x38) — Pop 65,000
   // -------------------------------------------------------------------------
   {
     const s = 38;
-    const b = new MapBuilder('s10', s, 'quiet_suburbs', [
+    const b = new MapBuilder('s13', s, 'quiet_suburbs', [
       { x1: 0, y1: 0, x2: 18, y2: 14, district: 'commercial_hub' },
       { x1: 19, y1: 0, x2: 37, y2: 14, district: 'university_quarter' },
       { x1: 0, y1: 15, x2: 14, y2: 26, district: 'high_skepticism' },
@@ -1693,7 +1990,7 @@ function buildAllScenarios() {
     layoutOrganicSkeleton(b, { canal: 'dual', chattar1: 'city_plaza_fountain', chattar2: 'bd_botgach_chattar' });
     b.addSeaBand('south', 3);
     b.addClockChattar(Math.floor(s * 0.52), Math.floor(s * 0.34));
-    enrichNatureForScenario(b, 's10');
+    enrichNatureForScenario(b, 's13');
     b.populateDistricts({
       required2x2: [
         { key: 'city_shopping_arcade', district: 'commercial_hub' },
@@ -1741,14 +2038,14 @@ function buildAllScenarios() {
     });
 
     scenarios.push({
-      id: 's10',
-      order: 10,
+      id: 's13',
+      order: 13,
       isEndless: false,
       size: s,
-      titleKey: 'scenario.s10.title',
-      briefKey: 'scenario.s10.brief',
+      titleKey: 'scenario.s13.title',
+      briefKey: 'scenario.s13.brief',
       startingStats: {
-        funds: 25000, trust: 22, ikhlas: 75, oldMuslims: 130, newMuslims: 8, targetOldMuslimBenchmark: 650,
+        funds: 25000, trust: 24, ikhlas: 76, oldMuslims: 135, newMuslims: 8, targetOldMuslimBenchmark: 600,
       },
       bank: { facilityAmount: 8000, voluntaryOptions: [4000, 8000] },
       initialUnlockedBuildings: ALL_20_PLAYER.filter((id) => id !== 'grand_masjid'),
@@ -1756,12 +2053,12 @@ function buildAllScenarios() {
         { popularity: 3500, trust: 0, unlock: ['grand_masjid'] },
       ],
       victoryTargets: {
-        popularity: 75000,
+        popularity: 65000,
         ikhlasMilestone: 100,
         trust: 80,
         minDistrictTrust: 60,
-        oldMuslims: 1200,
-        newMuslims: 200,
+        oldMuslims: 1050,
+        newMuslims: 175,
         requiredBuildings: [
           { id: 'grand_masjid', count: 1 },
           { id: 'new_muslim_hub', count: 2 },
@@ -1775,7 +2072,7 @@ function buildAllScenarios() {
   }
 
   // -------------------------------------------------------------------------
-  // Scenario 11: Endless Khidmah (40x40)
+  // Scenario 14: Endless Khidmah (40x40 Sandbox — Unlocked after Scenario 13)
   // -------------------------------------------------------------------------
   {
     const s = 40;
@@ -1836,7 +2133,7 @@ function buildAllScenarios() {
 
     scenarios.push({
       id: 'endless',
-      order: 11,
+      order: 14,
       isEndless: true,
       size: s,
       titleKey: 'scenario.endless.title',
@@ -1856,7 +2153,7 @@ function buildAllScenarios() {
 }
 
 function enrichNatureForScenario(b, id) {
-  // Highland / mofussil / campus maps
+  // Scenario 1: Quiet Mofussil
   if (id === 's1') {
     b.placeNatureBorder('nat_mountain_peak', { edge: 'north' });
     b.placeNatureBorder('nat_waterfall_cliff', { edge: 'north' });
@@ -1865,14 +2162,37 @@ function enrichNatureForScenario(b, id) {
     b.placeNatureBorder('nat_paddy_field', { edge: 'south' });
     b.placeNatureBorder('nat_bamboo_grove', { edge: 'outer' });
     b.placeNatureBorder('nat_rock_outcrop', { edge: 'north' });
-  } else if (id === 's4') {
+  }
+
+  // Scenario 2 (NEW BIOME): Emerald Terraces (পান্না উপত্যকা) — Rich highland tea gardens, hills, waterfalls, bamboo & outcrops
+  if (id === 's2') {
+    b.placeNatureBorder('nat_mountain_peak', { edge: 'north', band: 5 });
+    b.placeNatureBorder('nat_waterfall_cliff', { edge: 'north', band: 6 });
+    b.placeNatureBorder('nat_waterfall_cliff', { edge: 'west', band: 6 });
+    b.placeNatureBorder('nat_tea_garden', { edge: 'north', band: 7 });
+    b.placeNatureBorder('nat_tea_garden', { edge: 'west', band: 7 });
+    b.placeNatureBorder('nat_tea_garden', { edge: 'east', band: 7 });
+    b.placeNatureBorder('nat_tea_garden', { edge: 'any' });
+    b.placeNatureBorder('nat_hill_green', { edge: 'west', band: 7 });
+    b.placeNatureBorder('nat_hill_green', { edge: 'east', band: 7 });
+    b.placeNatureBorder('nat_hill_green', { edge: 'south', band: 5 });
+    b.placeNatureBorder('nat_bamboo_grove', { edge: 'outer', band: 6 });
+    b.placeNatureBorder('nat_bamboo_grove', { edge: 'any' });
+    b.placeNatureBorder('nat_bamboo_grove', { edge: 'any' });
+    b.placeNatureBorder('nat_rock_outcrop', { edge: 'north', band: 6 });
+    b.placeNatureBorder('nat_rock_outcrop', { edge: 'west', band: 6 });
+    b.placeNatureBorder('nat_rock_outcrop', { edge: 'any' });
+  }
+
+  // Scenario 5: Campus of Questions & Scenario 10: Suburban Quietude
+  if (id === 's5') {
     b.placeNatureBorder('nat_hill_green', { edge: 'north' });
     b.placeNatureBorder('nat_tea_garden', { edge: 'west' });
     b.placeNatureBorder('nat_waterfall_cliff', { edge: 'east' });
     b.placeNatureBorder('nat_paddy_field', { edge: 'south' });
     b.placeNatureBorder('nat_bamboo_grove', { edge: 'outer' });
     b.placeNatureBorder('nat_rock_outcrop', { edge: 'outer' });
-  } else if (id === 's8') {
+  } else if (id === 's10') {
     b.placeNatureBorder('nat_mountain_peak', { edge: 'north' });
     b.placeNatureBorder('nat_tea_garden', { edge: 'north' });
     b.placeNatureBorder('nat_hill_green', { edge: 'west' });
@@ -1882,8 +2202,38 @@ function enrichNatureForScenario(b, id) {
     b.placeNatureBorder('nat_rock_outcrop', { edge: 'outer' });
   }
 
-  // Coastal / canal / flood / industrial maps (sea shoreline + coastal sprites)
-  if (id === 's5' || id === 's7' || id === 's10' || id === 'endless') {
+  // Scenario 7 (NEW BIOME): Golden Shoreline (সোনালী উপকূল) — Sweeping sea shoreline, beach palms, lighthouse piers
+  if (id === 's7') {
+    b.placeNatureBorder('nat_lighthouse_pier', { edge: 'coast', preferSea: true });
+    b.placeNatureBorder('nat_lighthouse_pier', { edge: 'coast', preferSea: true });
+    for (let k = 0; k < 6; k++) {
+      b.placeNatureBorder('nat_beach_palm', { edge: 'coast' });
+    }
+    b.placeNatureBorder('nat_river_ghat_boat', { edge: 'coast', preferSea: true });
+    b.placeNatureBorder('nat_hill_green', { edge: 'north' });
+    b.placeNatureBorder('nat_bamboo_grove', { edge: 'west' });
+  }
+
+  // Scenario 11 (NEW BIOME): Tidal Mangroves (বাদাবন মোহনা) — Estuary mangroves, river ghat boats & paddy pockets
+  if (id === 's11') {
+    for (let k = 0; k < 5; k++) {
+      b.placeNatureBorder('nat_mangrove_cluster', { edge: 'coast', preferSea: k % 2 === 0 });
+    }
+    b.placeNatureBorder('nat_mangrove_cluster', { edge: 'water', preferSea: false });
+    for (let k = 0; k < 4; k++) {
+      b.placeNatureBorder('nat_river_ghat_boat', { edge: 'water', preferSea: false });
+    }
+    b.placeNatureBorder('nat_river_ghat_boat', { edge: 'coast', preferSea: true });
+    for (let k = 0; k < 4; k++) {
+      b.placeNatureBorder('nat_paddy_field', { edge: 'any' });
+    }
+    b.placeNatureBorder('nat_bamboo_grove', { edge: 'north', band: 5 });
+    b.placeNatureBorder('nat_bamboo_grove', { edge: 'west', band: 5 });
+    b.placeNatureBorder('nat_beach_palm', { edge: 'coast' });
+  }
+
+  // Other coastal / canal maps (`s6`, `s9`, `s13`, `endless`)
+  if (id === 's6' || id === 's9' || id === 's13' || id === 'endless') {
     b.placeNatureBorder('nat_lighthouse_pier', { edge: 'coast', preferSea: true });
     b.placeNatureBorder('nat_mangrove_cluster', { edge: 'coast', preferSea: true });
     b.placeNatureBorder('nat_beach_palm', { edge: 'coast' });
@@ -1892,8 +2242,8 @@ function enrichNatureForScenario(b, id) {
     b.placeNatureBorder('nat_river_ghat_boat', { edge: 'coast', preferSea: true });
   }
 
-  // Grand finale & Endless get inland highland peaks too!
-  if (id === 's10' || id === 'endless') {
+  // Grand finale (`s13`) & Endless (`endless`) get inland highland peaks too!
+  if (id === 's13' || id === 'endless') {
     b.placeNatureBorder('nat_mountain_peak', { edge: 'north' });
     b.placeNatureBorder('nat_waterfall_cliff', { edge: 'north' });
     b.placeNatureBorder('nat_tea_garden', { edge: 'west' });
@@ -1905,11 +2255,10 @@ function enrichNatureForScenario(b, id) {
 }
 
 const scenarios = buildAllScenarios();
-const out = { version: '2.3.0', scenarios };
+const out = { version: '2.6.0', scenarios };
 const outPath = path.join(ROOT, 'www/data/scenarios.json');
 fs.writeFileSync(outPath, JSON.stringify(out, null, 2));
 
-// Report coverage across all city + nature sprites (49 total non-player/non-lot)
 const usedCityKeys = new Set();
 for (const sc of scenarios) {
   for (const cs of sc.map.cityStructures) {

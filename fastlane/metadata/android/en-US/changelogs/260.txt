@@ -1,0 +1,4 @@
+v2.6.0
+• Expanded 13-scenario balanced campaign adding Emerald Terraces, Golden Shoreline, and Tidal Mangroves, culminating in Scenario 13 (Beacon of Bengal).
+• Building Info Modal (ⓘ on build cards + tap-to-inspect on map) with Guided Role & Strategy tips and concise card tooltips.
+• Smooth keyframed Day-to-Night crossfade, PixiJS foliage sway, inland water glints, placement bounce, 4× speed, compact HUD layout, polished Tutorial 0, and optional tactile Haptics.

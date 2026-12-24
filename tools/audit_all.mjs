@@ -27,9 +27,11 @@ import * as bankMod from '../www/js/bank.js';
 import * as scenarios from '../www/js/scenarios.js';
 import * as storage from '../www/js/storage.js';
 import { InputController } from '../www/js/input.js';
-import { IsometricRenderer, clampZoom, depthSortStructures, isGroundFlushSprite } from '../www/js/renderer.js';
+import { IsometricRenderer, clampZoom, computeNightBlend, depthSortStructures, evaluateSkyCycle, isGroundFlushSprite } from '../www/js/renderer.js';
 import { GameUI, ICONS, createDistrictSwatch, formatPhaseCountdown, getImportStagingState } from '../www/js/ui.js';
 import { FOLEY_SOUNDS, FoleySFXEngine, sfx } from '../www/js/sfx.js';
+import { HAPTIC_PATTERNS, HapticsEngine, haptics } from '../www/js/haptics.js';
+import { TutorialController } from '../www/js/tutorial.js';
 import * as scenarioIO from '../www/js/scenario_io.js';
 import { ScenarioEditor } from '../www/js/editor.js';
 
@@ -636,11 +638,13 @@ function findOpenSpots(scene, size, count = 1) {
   const tr2 = c1.tick(20.0, { unclamped: true }).halfDayTransitions;
   assert.equal(tr2.length === 1 && tr2[0].type === 'night_to_morning' && c1.getState().day === 2, true);
 
-  // 2x: 10.0s per phase; 3x: 6.67s per phase
+  // 2x: 10.0s per phase; 4x: 5.0s per phase (10.0s full day); legacy save speed 3 migrates cleanly to 4x
   const c2 = new calendar.GameClock({ speed: 2 });
   assert.equal(c2.tick(10.0, { unclamped: true }).halfDayTransitions.length, 1);
-  const c3 = new calendar.GameClock({ speed: 3 });
-  assert.equal(c3.tick(6.67, { unclamped: true }).halfDayTransitions.length, 1);
+  const cLegacy3 = new calendar.GameClock({ speed: 3 });
+  assert.equal(cLegacy3.getState().speed, 4, 'Legacy speed 3 must migrate cleanly to 4x');
+  const c4 = new calendar.GameClock({ speed: 4 });
+  assert.equal(c4.tick(5.0, { unclamped: true }).halfDayTransitions.length, 1);
 
   // Strict 2-frame & busyMode Frame-3 enforcement across ALL 71 sprites
   const scene = scenarios.buildScenarioScene('s1');
@@ -709,7 +713,7 @@ function findOpenSpots(scene, size, count = 1) {
     }
   }
 
-  recordPass('4.3 40s Clock & Strict busyMode Frame-3', 'Verified 0x/1x(20s+20s)/2x(10s+10s)/3x(6.67s+6.67s) clock, 2-frame day/night strips (12), and strict busyMode across all 59 4-frame sprites.');
+  recordPass('4.3 40s Clock & Strict busyMode Frame-3', 'Verified 0x/1x(20s+20s)/2x(10s+10s)/4x(5s+5s) clock, 2-frame day/night strips (12), and strict busyMode across all 59 4-frame sprites.');
 }
 
 // 4.4 Popularity (Never Spent), 100% Ikhlas Grand Masjid 75% Discount & Coupled Dual Muslim Math
@@ -923,7 +927,7 @@ function findOpenSpots(scene, size, count = 1) {
   ]);
   assert.equal(deduped.length, 2, 'deduplicateAdvisorQueue must strip duplicate keys');
 
-  // Sequential Campaign Progression (s1..s10 -> unlocks Endless Khidmah) while Tutorial 0, Scenario 1 & Custom Scenarios are immediately playable
+  // Sequential Campaign Progression (s1..s13 -> unlocks Endless Khidmah) while Tutorial 0, Scenario 1 & Custom Scenarios are immediately playable
   const mem = new Map();
   const mockStore = {
     getItem: (k) => (mem.has(k) ? mem.get(k) : null),
@@ -935,24 +939,24 @@ function findOpenSpots(scene, size, count = 1) {
   assert.equal(scenarios.isEndlessUnlocked(freshProg), false, 'Endless Khidmah must start locked on fresh profile');
   assert.equal(scenarios.isScenarioUnlocked('tutorial_0', freshProg), true, 'Tutorial Scenario 0 must be immediately playable');
   assert.equal(scenarios.isScenarioUnlocked('s1', freshProg), true, 'Scenario 1 must be immediately playable');
-  assert.equal(scenarios.isScenarioUnlocked('endless', freshProg), false, 'Endless Khidmah must require Scenario 10 completion');
+  assert.equal(scenarios.isScenarioUnlocked('endless', freshProg), false, 'Endless Khidmah must require Scenario 13 completion');
   assert.equal(scenarios.isScenarioUnlocked('s2', freshProg), false, 'Scenario 2 must require Scenario 1 completion');
 
-  const campaignIds = ['s1', 's2', 's3', 's4', 's5', 's6', 's7', 's8', 's9', 's10'];
+  const campaignIds = ['s1', 's2', 's3', 's4', 's5', 's6', 's7', 's8', 's9', 's10', 's11', 's12', 's13'];
   for (let i = 0; i < campaignIds.length - 1; i++) {
     storage.markScenarioCompleted(campaignIds[i], mockStore);
     const curProg = storage.loadProgression(mockStore);
     assert.equal(scenarios.isScenarioUnlocked(campaignIds[i + 1], curProg), true, `${campaignIds[i + 1]} should unlock after ${campaignIds[i]}`);
-    assert.equal(scenarios.isScenarioUnlocked('endless', curProg), false, `Endless Khidmah must remain locked after ${campaignIds[i]} (before s10)`);
+    assert.equal(scenarios.isScenarioUnlocked('endless', curProg), false, `Endless Khidmah must remain locked after ${campaignIds[i]} (before s13)`);
     if (i + 2 < campaignIds.length) {
       assert.equal(scenarios.isScenarioUnlocked(campaignIds[i + 2], curProg), false, `${campaignIds[i + 2]} should stay locked before ${campaignIds[i + 1]}`);
     }
   }
-  storage.markScenarioCompleted('s10', mockStore);
+  storage.markScenarioCompleted('s13', mockStore);
   const doneAllProg = storage.loadProgression(mockStore);
-  assert.equal(doneAllProg.endlessUnlocked, true, 'Completing Scenario 10 must set endlessUnlocked=true');
-  assert.equal(scenarios.isEndlessUnlocked(doneAllProg), true, 'isEndlessUnlocked must return true after s10');
-  assert.equal(scenarios.isScenarioUnlocked('endless', doneAllProg), true, 'Endless Khidmah must unlock after Scenario 10');
+  assert.equal(doneAllProg.endlessUnlocked, true, 'Completing Scenario 13 must set endlessUnlocked=true');
+  assert.equal(scenarios.isEndlessUnlocked(doneAllProg), true, 'isEndlessUnlocked must return true after s13');
+  assert.equal(scenarios.isScenarioUnlocked('endless', doneAllProg), true, 'Endless Khidmah must unlock after Scenario 13');
 
   // Resolution mode, haptics, Foley SFX, Rain Ambient & Weather Visuals settings persistence
   assert.equal(storage.loadSettings(mockStore).resolutionMode, 'hd');
@@ -1006,13 +1010,27 @@ function findOpenSpots(scene, size, count = 1) {
   recordPass('4.6 Controls, Ghost Drag, Foley Settings & Weather Variants', 'Verified Auto/Touch/Mouse gating, draggable ghost controller, findNearestValidPlacement, independent SFX/Rain/Weather persistence, and weatherVisual variants.');
 }
 
-// 4.7 All 12 Organic Maps (incl. Scenario 0), 71-Sprite Integration, Coastal Sea, Spacing, Canals & Day-1 Milestones
+// 4.7 All 15 Organic Maps (incl. Scenario 0 & s1..s13), 71-Sprite Integration, Coastal Sea, Spacing, Canals & Day-1 Milestones
 {
   const scenariosList = scenarios.getAllScenarios();
-  assert.equal(scenariosList.length, 12, 'Expected Scenario 0 + 10 campaign scenarios + Endless Sandbox');
+  assert.equal(scenariosList.length, 15, 'Expected Scenario 0 + 13 campaign scenarios + Endless Sandbox');
 
   const expectedSizes = {
-    tutorial_0: 22, s1: 26, s2: 28, s3: 28, s4: 30, s5: 30, s6: 30, s7: 32, s8: 32, s9: 34, s10: 38, endless: 40,
+    tutorial_0: 22,
+    s1: 26,
+    s2: 28,
+    s3: 28,
+    s4: 28,
+    s5: 30,
+    s6: 30,
+    s7: 32,
+    s8: 30,
+    s9: 32,
+    s10: 32,
+    s11: 34,
+    s12: 34,
+    s13: 38,
+    endless: 40,
   };
   const usedCityKeys = new Set();
   const TALL_SET = new Set(['city_apartment', 'city_dhaka_flat', 'city_office_tall']);
@@ -1106,10 +1124,10 @@ function findOpenSpots(scene, size, count = 1) {
         if (scene.tiles[y][x].terrain === 'sea') seaCount += 1;
       }
     }
-    if (['s5', 's7', 's10', 'endless'].includes(sc.id)) {
+    if (['s6', 's7', 's9', 's11', 's13', 'endless'].includes(sc.id)) {
       assert.ok(seaCount >= 40, `${sc.id} expected coastal sea shoreline (>=40 tiles), got ${seaCount}`);
     }
-    if (['s2', 's3', 's6', 's9', 's10', 'endless'].includes(sc.id)) {
+    if (['s3', 's4', 's7', 's8', 's12', 's13', 'endless'].includes(sc.id)) {
       assert.ok(
         scene.structures.some((s) => s.spriteKey === 'city_chattar_clock'),
         `${sc.id} expected city_chattar_clock civic landmark`
@@ -1196,28 +1214,46 @@ function findOpenSpots(scene, size, count = 1) {
     assert.notEqual(i18n.t(`buildings.${ck}.desc`, null, 'bn'), `buildings.${ck}.desc`);
   }
 
-  // Verify Scenario 7 hostedEvents, Scenario 9 initialPlayerBuildings + zeroActiveLoan, Scenario 10 minDistrictTrust
-  const s7 = scenarios.getScenarioDef('s7');
-  const s7Sim = simulation.createSimulationState({ completedEventsByType: { workshop_hall: 2 } });
-  const s7Eval = scenarios.evaluateScenarioOutcome(s7, scenarios.buildScenarioScene('s7'), s7Sim, {});
-  const s7EvGoal = s7Eval.milestones.find((g) => g.type === 'hostedEvent');
-  assert.equal(s7EvGoal?.met, true, 'Scenario 7 hostedEvents tracking should mark workshop_hall met');
-
+  // Verify Scenario 9 hostedEvents, Scenario 11 minDistrictTrust, Scenario 12 initialPlayerBuildings + zeroActiveLoan, Scenario 13 Beacon of Bengal minDistrictTrust
   const s9 = scenarios.getScenarioDef('s9');
-  const s9Scene = scenarios.buildScenarioScene('s9');
-  scenarios.applyScenarioInitialPlayerBuildings(s9Scene, s9);
-  assert.equal(s9Scene.structures.filter((s) => s.isPlayer).length, 3, 'Scenario 9 must pre-place 3 player buildings');
-  const s9EvalLoan = scenarios.evaluateScenarioOutcome(
-    s9,
-    s9Scene,
-    simulation.createSimulationState({ funds: 5500, ikhlas: 78 }),
+  const s9Sim = simulation.createSimulationState({ completedEventsByType: { workshop_hall: 2 } });
+  const s9Eval = scenarios.evaluateScenarioOutcome(s9, scenarios.buildScenarioScene('s9'), s9Sim, {});
+  const s9EvGoal = s9Eval.milestones.find((g) => g.type === 'hostedEvent');
+  assert.equal(s9EvGoal?.met, true, 'Scenario 9 hostedEvents tracking should mark workshop_hall met');
+
+  const s11 = scenarios.getScenarioDef('s11');
+  const s11Eval = scenarios.evaluateScenarioOutcome(
+    s11,
+    scenarios.buildScenarioScene('s11'),
+    simulation.createSimulationState({
+      cityTrust: 78,
+      districtTrust: {
+        commercial_hub: 76,
+        low_income_residential: 80,
+        university_quarter: 72,
+        quiet_suburbs: 78,
+        high_skepticism: 48,
+      },
+    }),
+    {}
+  );
+  assert.equal(s11Eval.milestones.find((g) => g.type === 'minDistrictTrust')?.met, false, 'Scenario 11 must enforce >= 52% in every district');
+
+  const s12 = scenarios.getScenarioDef('s12');
+  const s12Scene = scenarios.buildScenarioScene('s12');
+  scenarios.applyScenarioInitialPlayerBuildings(s12Scene, s12);
+  assert.equal(s12Scene.structures.filter((s) => s.isPlayer).length, 3, 'Scenario 12 must pre-place 3 player buildings');
+  const s12EvalLoan = scenarios.evaluateScenarioOutcome(
+    s12,
+    s12Scene,
+    simulation.createSimulationState({ funds: 6500, ikhlas: 78 }),
     { activeLoan: { status: 'active', remainingPrincipal: 2000 }, frozen: false }
   );
-  assert.equal(s9EvalLoan.standards.find((g) => g.type === 'zeroActiveLoan')?.met, false);
+  assert.equal(s12EvalLoan.standards.find((g) => g.type === 'zeroActiveLoan')?.met, false);
 
-  const s10 = scenarios.getScenarioDef('s10');
-  const s10Scene = scenarios.buildScenarioScene('s10');
-  const s10Sim = simulation.createSimulationState({
+  const s13 = scenarios.getScenarioDef('s13');
+  const s13Scene = scenarios.buildScenarioScene('s13');
+  const s13Sim = simulation.createSimulationState({
     cityTrust: 82,
     districtTrust: {
       commercial_hub: 85,
@@ -1227,10 +1263,18 @@ function findOpenSpots(scene, size, count = 1) {
       high_skepticism: 55,
     },
   });
-  const s10Eval = scenarios.evaluateScenarioOutcome(s10, s10Scene, s10Sim, {});
-  assert.equal(s10Eval.milestones.find((g) => g.type === 'minDistrictTrust')?.met, false, 'Scenario 10 must enforce >= 60% in every district');
+  const s13Eval = scenarios.evaluateScenarioOutcome(s13, s13Scene, s13Sim, {});
+  assert.equal(s13Eval.milestones.find((g) => g.type === 'minDistrictTrust')?.met, false, 'Scenario 13 must enforce >= 60% in every district');
 
-  recordPass('4.7 12 Organic Scenarios (incl. Tutorial 0), 49/49 City+Nature Sprites & Sea Hygiene', 'Verified Scenario 0 (22x22) + s1-s10 + Endless, coastal sea shorelines, clock chattars, 0 collisions, 0 adjacent identicals, <=2 tall runs, >=7 utility spacing, continuous canals, and 49/49 city+nature sprites.');
+  // Verify smooth strictly non-decreasing Popularity progression across s1..s13
+  let prevPopGoal = 0;
+  for (const cid of scenarios.CAMPAIGN_SCENARIO_IDS) {
+    const def = scenarios.getScenarioDef(cid);
+    assert.ok(def.victoryTargets.popularity > prevPopGoal, `${cid} popularity goal (${def.victoryTargets.popularity}) must increase over previous (${prevPopGoal})`);
+    prevPopGoal = def.victoryTargets.popularity;
+  }
+
+  recordPass('4.7 15 Balanced Scenarios (incl. Tutorial 0 & s1..s13), 49/49 City+Nature Sprites & Sea Hygiene', 'Verified Scenario 0 (22x22) + balanced s1-s13 ending at Beacon of Bengal + Endless, highland/shoreline/mangrove biomes, 0 collisions, 0 adjacent identicals, <=2 tall runs, >=7 utility spacing, continuous canals, and 49/49 city+nature sprites.');
 }
 
 // ============================================================================
@@ -1585,7 +1629,7 @@ function findOpenSpots(scene, size, count = 1) {
   assert.ok(html.includes('credits.s3Item6'), 'Credits modal must include credits.s3Item6');
 
   const swText = fs.readFileSync(path.join(WWW, 'sw.js'), 'utf8');
-  assert.ok(swText.includes("const CACHE_NAME = 'icdt-pwa-v2.5.1';"), 'sw.js must use v2.5.1 cache name');
+  assert.ok(swText.includes("const CACHE_NAME = 'icdt-pwa-v2.6.0';"), 'sw.js must use v2.6.0 cache name');
   assert.ok(swText.includes("'./vendor/pixi.min.js'"), 'sw.js must precache ./vendor/pixi.min.js');
 
   // Zero external CDN URLs anywhere in www/
@@ -1629,12 +1673,12 @@ function findOpenSpots(scene, size, count = 1) {
   assert.ok(i18n.t('credits.s3Item1', null, 'en').includes('PixiJS v8') && i18n.t('credits.s3Item1', null, 'en').includes('MIT'));
   assert.ok(i18n.t('credits.s3Item1', null, 'bn').includes('PixiJS v8') && i18n.t('credits.s3Item1', null, 'bn').includes('MIT'));
 
-  // Verify v2.5.1 version consistency, Dawah/দাওয়াহ title, dev unlock removal & circular icon-only Build FAB
+  // Verify v2.6.0 version consistency, Dawah/দাওয়াহ title, dev unlock button removal & circular icon-only Build FAB
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
   const gradle = fs.readFileSync(path.join(ROOT, 'android/app/build.gradle'), 'utf8');
   const cssSrc = fs.readFileSync(path.join(WWW, 'css/style.css'), 'utf8');
-  assert.equal(pkg.version, '2.5.1');
-  assert.equal(config.GAME_VERSION, '2.5.1');
+  assert.equal(pkg.version, '2.6.0');
+  assert.equal(config.GAME_VERSION, '2.6.0');
   assert.equal(config.ALLOW_DEV_UNLOCK_ALL, false, 'ALLOW_DEV_UNLOCK_ALL must be false in production');
   assert.equal(html.includes('btn-dev-unlock-toggle'), false, 'Unlock All Scenarios button must be removed from index.html');
   assert.equal(html.includes('build-fab-label'), false, 'Circular Build FAB must be icon-only with zero text label span');
@@ -1643,25 +1687,25 @@ function findOpenSpots(scene, size, count = 1) {
   assert.ok(/\.pixel-btn\.build-fab-btn\s*\{[^}]*width:\s*52px;[^}]*height:\s*52px;[^}]*border-radius:\s*50%/s.test(cssSrc), 'Build FAB must be 52x52 circular button');
   assert.equal(i18n.t('app.title', null, 'en'), 'Dawah');
   assert.equal(i18n.t('app.title', null, 'bn'), 'দাওয়াহ');
-  assert.equal(i18n.t('app.versionTag', null, 'en'), 'v2.5.1');
-  assert.equal(i18n.t('app.versionTag', null, 'bn'), 'v2.5.1');
-  assert.equal(i18n.t('menu.downloadApk', null, 'en'), 'Download Android APK (v2.5.1)');
-  assert.equal(i18n.t('menu.downloadApk', null, 'bn'), 'অ্যান্ড্রয়েড APK ডাউনলোড (v2.5.1)');
-  assert.equal(html.includes('v2.5.0'), false, 'index.html must not contain stale v2.5.0 strings');
-  assert.ok(gradle.includes('versionCode 251'), 'build.gradle must have versionCode 251');
-  assert.ok(gradle.includes('versionName "2.5.1"'), 'build.gradle must have versionName "2.5.1"');
+  assert.equal(i18n.t('app.versionTag', null, 'en'), 'v2.6.0');
+  assert.equal(i18n.t('app.versionTag', null, 'bn'), 'v2.6.0');
+  assert.equal(i18n.t('menu.downloadApk', null, 'en'), 'Download Android APK (v2.6.0)');
+  assert.equal(i18n.t('menu.downloadApk', null, 'bn'), 'অ্যান্ড্রয়েড APK ডাউনলোড (v2.6.0)');
+  assert.equal(html.includes('v2.5.1'), false, 'index.html must not contain stale v2.5.1 strings');
+  assert.ok(gradle.includes('versionCode 260'), 'build.gradle must have versionCode 260');
+  assert.ok(gradle.includes('versionName "2.6.0"'), 'build.gradle must have versionName "2.6.0"');
   for (const clRel of [
-    'fastlane/metadata/android/en-US/changelogs/251.txt',
+    'fastlane/metadata/android/en-US/changelogs/260.txt',
     'fastlane/metadata/android/en-US/changelogs/default.txt',
-    'fastlane/metadata/android/bn-BD/changelogs/251.txt',
+    'fastlane/metadata/android/bn-BD/changelogs/260.txt',
     'fastlane/metadata/android/bn-BD/changelogs/default.txt',
   ]) {
     const clTxt = fs.readFileSync(path.join(ROOT, clRel), 'utf8');
-    assert.ok(clTxt.startsWith('v2.5.1'), `${clRel} must start with v2.5.1`);
+    assert.ok(clTxt.startsWith('v2.6.0'), `${clRel} must start with v2.6.0`);
     assert.ok(clTxt.length <= 500, `${clRel} exceeds 500 chars (${clTxt.length})`);
   }
 
-  recordPass('7. PixiJS v8 WebGL Offline, GPU Chunks & v2.5.1 Dawah Release Polish', 'Verified offline www/vendor/pixi.min.js, zero CDN URLs, zero v7 APIs, 8x8 batched chunks, 4-corner frustum culling, context loss recovery, _hudCache dirty-checking, circular 52x52 Build button, dev-unlock removal, and Dawah v2.5.1 parity.');
+  recordPass('7. PixiJS v8 WebGL Offline, GPU Chunks & v2.6.0 Dawah Release Polish', 'Verified offline www/vendor/pixi.min.js, zero CDN URLs, zero v7 APIs, 8x8 batched chunks, 4-corner frustum culling, context loss recovery, _hudCache dirty-checking, circular 52x52 Build button, zero visible cheat UI, and Dawah v2.6.0 parity.');
 }
 
 // ============================================================================
@@ -1690,11 +1734,17 @@ function findOpenSpots(scene, size, count = 1) {
     }
   }
 
-  // Verify Scenario 10 EN ("Beacon of Bengal") & BN ("বাংলার আলোকবর্তিকা") parity + Endless unlock strings
-  assert.ok(i18n.t('scenario.s10.title', null, 'en').includes('Beacon of Bengal'), 'EN Scenario 10 title must contain Beacon of Bengal');
-  assert.ok(i18n.t('scenario.s10.title', null, 'bn').includes('বাংলার আলোকবর্তিকা'), 'BN Scenario 10 title must contain বাংলার আলোকবর্তিকা');
-  assert.equal(i18n.t('scenario.unlockEndless', null, 'en'), 'Complete Scenario 10 to unlock Endless Khidmah');
-  assert.equal(i18n.t('scenario.unlockEndless', null, 'bn'), 'আনলক করতে সিনারিও ১০ সম্পন্ন করুন');
+  // Verify Scenario 13 EN ("Beacon of Bengal") & BN ("বাংলার আলোকবর্তিকা") parity + universal biome names + Endless unlock strings
+  assert.ok(i18n.t('scenario.s13.title', null, 'en').includes('Beacon of Bengal'), 'EN Scenario 13 title must contain Beacon of Bengal');
+  assert.ok(i18n.t('scenario.s13.title', null, 'bn').includes('বাংলার আলোকবর্তিকা'), 'BN Scenario 13 title must contain বাংলার আলোকবর্তিকা');
+  assert.ok(i18n.t('scenario.s2.title', null, 'en').includes('Emerald Terraces'));
+  assert.ok(i18n.t('scenario.s2.title', null, 'bn').includes('পান্না উপত্যকা'));
+  assert.ok(i18n.t('scenario.s7.title', null, 'en').includes('Golden Shoreline'));
+  assert.ok(i18n.t('scenario.s7.title', null, 'bn').includes('সোনালী উপকূল'));
+  assert.ok(i18n.t('scenario.s11.title', null, 'en').includes('Tidal Mangroves'));
+  assert.ok(i18n.t('scenario.s11.title', null, 'bn').includes('বাদাবন মোহনা'));
+  assert.equal(i18n.t('scenario.unlockEndless', null, 'en'), 'Complete Scenario 13 to unlock Endless Khidmah');
+  assert.equal(i18n.t('scenario.unlockEndless', null, 'bn'), 'আনলক করতে সিনারিও ১৩ সম্পন্ন করুন');
 
   // 8.1b Verify official loading screen app-icon.png, Main Menu crest, and shared District Zone swatches + map tints
   const idxHtml8 = fs.readFileSync(path.join(WWW, 'index.html'), 'utf8');
@@ -1957,11 +2007,11 @@ function findOpenSpots(scene, size, count = 1) {
   const freshProg8 = storage.getDefaultProgression();
   const doneAllProg8 = { ...freshProg8, completedScenarios: [...scenarios.CAMPAIGN_SCENARIO_IDS], endlessUnlocked: true };
   testUi.renderMainMenu({ progression: freshProg8, savedSummary: null });
-  assert.equal(domNodes.get('btn-mm-endless').disabled, true, 'Main Menu Endless button must be disabled when s10 incomplete');
+  assert.equal(domNodes.get('btn-mm-endless').disabled, true, 'Main Menu Endless button must be disabled when s13 incomplete');
   assert.equal(domNodes.get('btn-mm-endless').classList.contains('is-locked'), true);
-  assert.equal(domNodes.get('mm-endless-status').textContent, 'Complete Scenario 10 to unlock Endless Khidmah');
+  assert.equal(domNodes.get('mm-endless-status').textContent, 'Complete Scenario 13 to unlock Endless Khidmah');
   testUi.renderMainMenu({ progression: doneAllProg8, savedSummary: null });
-  assert.equal(domNodes.get('btn-mm-endless').disabled, false, 'Main Menu Endless button must unlock when s10 completed');
+  assert.equal(domNodes.get('btn-mm-endless').disabled, false, 'Main Menu Endless button must unlock when s13 completed');
   assert.equal(domNodes.get('btn-mm-endless').classList.contains('is-locked'), false);
 
   // Step A: Open Import Modal & click Validate with nothing selected -> shows exact choose-file-first error
@@ -2032,11 +2082,629 @@ function findOpenSpots(scene, size, count = 1) {
 
   globalThis.document = savedDoc;
 
-  recordPass('8. v2.5.1 Loading Icon, Zone Swatches, Progression Lock, Smooth Zoom & Staged Import', 'Verified official loading/menu app-icon.png, 5 shared District Zone color swatches & map tints (EN/BN), 0 legacy Medina titles, Beacon of Bengal / বাংলার আলোকবর্তিকা parity, Endless Khidmah locked until Scenario 10, continuous 60 FPS focal zoom, and staged Choose -> Validate -> Play state machine.');
+  recordPass('8. Loading Icon, Zone Swatches, Progression Lock, Smooth Zoom & Staged Import', 'Verified official loading/menu app-icon.png, 5 shared District Zone color swatches & map tints (EN/BN), 0 legacy Medina titles, Beacon of Bengal / বাংলার আলোকবর্তিকা parity, Endless Khidmah locked until Scenario 13, continuous 60 FPS focal zoom, and staged Choose -> Validate -> Play state machine.');
+}
+
+// ============================================================================
+// 9. v2.6.0 VERIFICATION SUITE: ICON PIPELINE, MINIMAL LOADER, BUILDING INFO MODAL,
+//    SECRET DEV CONSOLE (/unlock), 4x & 0x PROCEDURAL FREEZE, HUD COLUMNS & HAPTICS
+// ============================================================================
+{
+  const html9 = fs.readFileSync(path.join(WWW, 'index.html'), 'utf8');
+  const css9 = fs.readFileSync(path.join(WWW, 'css/style.css'), 'utf8');
+  const gitignore9 = fs.readFileSync(path.join(ROOT, '.gitignore'), 'utf8');
+  const rendererSrc9 = fs.readFileSync(path.join(WWW, 'js/renderer.js'), 'utf8');
+
+  // 9.1 Borderless Emerald App Icon Pipeline & .gitignore
+  assert.ok(gitignore9.includes('/*.jpg') && gitignore9.includes('/*.jpeg'), '.gitignore must ignore /*.jpg and /*.jpeg');
+  const pyBin = fs.existsSync(path.join(ROOT, '.venv/bin/python'))
+    ? path.join(ROOT, '.venv/bin/python')
+    : 'python3';
+  const appIcon2Path = path.join(ROOT, 'app-icon-2.jpg');
+  if (fs.existsSync(appIcon2Path)) {
+    execFileSync(pyBin, [path.join(ROOT, 'tools/process_app_icon.py'), '--input', appIcon2Path], { stdio: 'pipe' });
+    const bgXml = fs.readFileSync(path.join(ROOT, 'android/app/src/main/res/values/ic_launcher_background.xml'), 'utf8');
+    assert.ok(bgXml.includes('#12362F'), 'Adaptive ic_launcher_background.xml must use #12362F');
+  } else {
+    execFileSync(pyBin, [path.join(ROOT, 'tools/process_app_icon.py'), '--self-test'], { stdio: 'pipe' });
+  }
+
+  // 9.2 Cleaner Minimal Startup Loader (zero "Loading 71 sprite strips..." text)
+  assert.equal(html9.includes('loading-status'), false, 'index.html must not contain #loading-status');
+  assert.equal(/Loading 71 sprite strips/i.test(html9), false, 'index.html must not contain "Loading 71 sprite strips..."');
+  assert.equal(i18n.TRANSLATIONS.en['app.loading'], undefined, 'app.loading must be removed from EN dictionary');
+  assert.equal(i18n.TRANSLATIONS.bn['app.loading'], undefined, 'app.loading must be removed from BN dictionary');
+
+  // 9.3 Zero Literal Geographic City/Forest Names in EN & BN
+  const geoForbiddenRe = /(Sylhet|Cox's Bazar|Sundarbans|সিলেট|সিলেটি|কক্সবাজার|সুন্দরবন)/i;
+  for (const [k, v] of Object.entries(i18n.TRANSLATIONS.en)) {
+    assert.equal(geoForbiddenRe.test(v), false, `EN[${k}] contains literal geographic name: ${v}`);
+  }
+  for (const [k, v] of Object.entries(i18n.TRANSLATIONS.bn)) {
+    assert.equal(geoForbiddenRe.test(v), false, `BN[${k}] contains literal geographic name: ${v}`);
+  }
+  const scenariosRaw = fs.readFileSync(path.join(WWW, 'data/scenarios.json'), 'utf8');
+  assert.equal(geoForbiddenRe.test(scenariosRaw), false, 'scenarios.json must not contain literal geographic names');
+
+  // 9.4 Every Player Building Has EN & BN Description + Guided Strategy Key
+  const catalog9 = placement.getAllBuildingDefs();
+  assert.equal(catalog9.length, 20);
+  for (const b of catalog9) {
+    for (const lang of ['en', 'bn']) {
+      const nm = i18n.t(`buildings.${b.id}.name`, null, lang);
+      const ds = i18n.t(`buildings.${b.id}.desc`, null, lang);
+      const st = i18n.t(`buildings.${b.id}.strategy`, null, lang);
+      assert.notEqual(nm, `buildings.${b.id}.name`);
+      assert.notEqual(ds, `buildings.${b.id}.desc`);
+      assert.notEqual(st, `buildings.${b.id}.strategy`);
+      assert.ok(ds.length >= 16, `${b.id} (${lang}) description too short`);
+      assert.ok(st.length >= 32, `${b.id} (${lang}) guided strategy too short`);
+    }
+  }
+
+  // 9.5 < 8px Map Tap Guard in InputController
+  const tapListeners = new Map();
+  const winTapListeners = new Map();
+  globalThis.window = {
+    addEventListener: (ev, fn) => winTapListeners.set(ev, fn),
+    removeEventListener: (ev) => winTapListeners.delete(ev),
+  };
+  const tapCanvas = {
+    addEventListener: (ev, fn) => tapListeners.set(ev, fn),
+    removeEventListener: (ev) => tapListeners.delete(ev),
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 800, height: 600 }),
+  };
+  let mapTaps = 0;
+  const tapCtrl = new InputController({
+    canvas: tapCanvas,
+    renderer: {
+      camera: { zoom: 1, targetZoom: 1, minZoom: 0.45, maxZoom: 2.5 },
+      panByScreen: () => {},
+      setTargetZoom: () => true,
+      zoomByFactor: () => true,
+      centerOnMap: () => {},
+      screenToGrid: () => ({ gx: 4, gy: 4 }),
+    },
+    controlMode: 'mouse',
+    onTileTap: () => { mapTaps += 1; },
+  });
+  // Drag of 9px (>= 8px) must NOT fire onTileTap
+  tapListeners.get('mousedown')({ button: 0, clientX: 100, clientY: 100, target: tapCanvas });
+  winTapListeners.get('mousemove')({ clientX: 109, clientY: 100, target: tapCanvas });
+  winTapListeners.get('mouseup')({ button: 0, clientX: 109, clientY: 100, target: tapCanvas });
+  assert.equal(mapTaps, 0, 'Pointer travel >= 8px must never trigger map tap-to-inspect');
+  // Clean tap of 4px (< 8px) MUST fire onTileTap
+  tapListeners.get('mousedown')({ button: 0, clientX: 100, clientY: 100, target: tapCanvas });
+  winTapListeners.get('mousemove')({ clientX: 104, clientY: 100, target: tapCanvas });
+  winTapListeners.get('mouseup')({ button: 0, clientX: 104, clientY: 100, target: tapCanvas });
+  assert.equal(mapTaps, 1, 'Pointer travel < 8px must trigger map tap-to-inspect');
+  tapCtrl.destroy();
+
+  // 9.6 Building Info Modal (Catalog ⓘ + Map Tap-to-Inspect + Guided Role & Strategy) & Secret 7-Tap Dev Console
+  const binfoDom = new Map();
+  const makeRichNode = (tag = 'div', id = '') => {
+    const cls = new Set(
+      ['building-info-modal', 'dev-console-modal', 'binfo-live-row', 'binfo-strategy-box', 'binfo-placed-controls', 'binfo-catalog-footer'].includes(id)
+        ? ['hidden']
+        : []
+    );
+    const evs = new Map();
+    const attrs = new Map();
+    const node = {
+      id,
+      tagName: String(tag).toUpperCase(),
+      className: '',
+      textContent: '',
+      _html: '',
+      get innerHTML() { return this._html; },
+      set innerHTML(v) { this._html = String(v); if (!v) this.children = []; },
+      value: '',
+      title: '',
+      disabled: false,
+      style: {},
+      dataset: {},
+      children: [],
+      classList: {
+        add: (...cs) => cs.forEach((c) => cls.add(c)),
+        remove: (...cs) => cs.forEach((c) => cls.delete(c)),
+        toggle: (c, f) => {
+          const on = f === undefined ? !cls.has(c) : Boolean(f);
+          if (on) cls.add(c);
+          else cls.delete(c);
+          return on;
+        },
+        contains: (c) => cls.has(c),
+      },
+      setAttribute: (k, v) => attrs.set(k, String(v)),
+      getAttribute: (k) => (attrs.has(k) ? attrs.get(k) : null),
+      appendChild(ch) { this.children.push(ch); return ch; },
+      append(...ns) { ns.forEach((ch) => this.appendChild(ch)); },
+      getContext: () => ({
+        imageSmoothingEnabled: false,
+        clearRect() {},
+        drawImage() {},
+        fillRect() {},
+        strokeRect() {},
+        beginPath() {},
+        moveTo() {},
+        lineTo() {},
+        closePath() {},
+        fill() {},
+        stroke() {},
+      }),
+      addEventListener: (ev, fn) => evs.set(ev, fn),
+      focus() {},
+      closest(sel) {
+        return sel === '.menu-version-tag' && cls.has('menu-version-tag') ? this : null;
+      },
+      trigger(ev, extra = {}) {
+        const fn = evs.get(ev);
+        return fn ? fn({ currentTarget: this, target: this, preventDefault() {}, stopPropagation() {}, ...extra }) : undefined;
+      },
+    };
+    return node;
+  };
+  for (const id of [
+    'building-info-modal',
+    'btn-binfo-close',
+    'btn-binfo-select-build',
+    'binfo-build-req',
+    'binfo-catalog-footer',
+    'binfo-placed-controls',
+    'binfo-volume-section',
+    'binfo-volume-options',
+    'btn-binfo-rotate',
+    'btn-binfo-pause',
+    'btn-binfo-demolish',
+    'binfo-upgrades-list',
+    'binfo-thumb',
+    'binfo-name',
+    'binfo-cat-pill',
+    'binfo-fp-pill',
+    'binfo-desc',
+    'binfo-live-row',
+    'binfo-status-pill',
+    'binfo-district-line',
+    'binfo-stats-grid',
+    'binfo-effects-list',
+    'binfo-strategy-box',
+    'binfo-strategy-body',
+    'dock-cards',
+    'dock-drawer',
+    'build-cat-row',
+    'btn-build-fab',
+    'dev-console-modal',
+    'btn-dev-console-close',
+    'dev-console-output',
+    'dev-console-form',
+    'dev-console-input',
+    'mm-version-tag',
+    'hud-funds',
+    'hud-funds-net',
+    'tile-info-bar',
+    'tile-info-text',
+    'scenarios-list',
+    'inspect-sheet',
+    'inspect-thumb',
+    'inspect-name',
+    'inspect-district',
+    'inspect-status-pill',
+    'inspect-financials',
+    'inspect-stats',
+    'inspect-volume-section',
+    'inspect-volume-options',
+    'btn-inspect-rotate',
+    'btn-inspect-pause',
+    'btn-inspect-demolish',
+    'inspect-upgrades',
+  ]) {
+    const n = makeRichNode('div', id);
+    if (id === 'mm-version-tag') n.classList.add('menu-version-tag');
+    binfoDom.set(id, n);
+  }
+  const prevDoc9 = globalThis.document;
+  const docClickHandlers = [];
+  globalThis.document = {
+    getElementById: (id) => binfoDom.get(id) || null,
+    createElement: (tag) => makeRichNode(tag),
+    createTextNode: (t) => ({ nodeType: 3, textContent: String(t) }),
+    querySelectorAll: (sel) => (sel === '.menu-version-tag' ? [binfoDom.get('mm-version-tag')] : []),
+    addEventListener: (ev, fn) => { if (ev === 'click') docClickHandlers.push(fn); },
+    dispatchClick: (target) => docClickHandlers.forEach((fn) => fn({ target })),
+    documentElement: { lang: 'en', setAttribute() {} },
+    body: makeRichNode('body', 'body'),
+  };
+
+  let selectedFromModal = null;
+  let devUnlockedCallbackState = null;
+  const ui9 = new GameUI({
+    onSelectCatalog: (id) => { selectedFromModal = id; },
+    onDevUnlockChange: (enabled) => { devUnlockedCallbackState = enabled; },
+  });
+
+  // Render Build Dock -> confirm every card has .card-info-btn (ⓘ), .card-desc, and rich card.title tooltip
+  const sim9 = simulation.createSimulationState({
+    funds: 9000,
+    popularity: 200,
+    difficulty: 'guided',
+    unlockedBuildingIds: new Set(['water_station', 'musalla', 'waqf_shop']),
+  });
+  const clk9 = calendar.createClockState({ year: 1, month: 1, day: 1, phase: 'morning' });
+  const s1Scene9 = scenarios.buildScenarioScene('s1');
+  ui9.setDockOpen(true);
+  ui9.renderBuildDock({
+    simState: sim9,
+    clockState: clk9,
+    scene: s1Scene9,
+    currentScenario: scenarios.getScenarioDef('s1'),
+    selectedCatalogId: null,
+  });
+  const renderedCards = binfoDom.get('dock-cards').children;
+  assert.ok(renderedCards.length > 0, 'Dock tab must render building cards');
+  const firstCard = renderedCards[0];
+  const firstCardId = firstCard.getAttribute('data-building-id');
+  assert.ok(firstCard.title.includes(' — ') && firstCard.title.includes(i18n.t(`buildings.${firstCardId}.desc`)), 'Building card tooltip must include short description text');
+  const infoBtn = firstCard.children.find((c) => c.className === 'card-info-btn');
+  const descEl = firstCard.children.find((c) => c.className === 'card-desc');
+  assert.ok(infoBtn, 'Every build card must render a .card-info-btn (ⓘ)');
+  assert.ok(descEl && descEl.textContent.length > 10, 'Every build card must render a short .card-desc');
+
+  // Tapping ⓘ opens Building Info Modal in 'catalog' mode WITH Guided Role & Strategy box and WITHOUT starting placement
+  let stoppedProp = false;
+  infoBtn.trigger('click', { stopPropagation: () => { stoppedProp = true; } });
+  assert.equal(stoppedProp, true, 'ⓘ button click must call e.stopPropagation()');
+  assert.equal(selectedFromModal, null, 'Tapping ⓘ must NOT trigger placement immediately');
+  assert.equal(binfoDom.get('building-info-modal').classList.contains('hidden'), false, 'Building Info Modal must open');
+  assert.equal(binfoDom.get('binfo-strategy-box').classList.contains('hidden'), false, 'Guided Mode must display Role & Strategy box');
+  assert.equal(binfoDom.get('binfo-catalog-footer').classList.contains('hidden'), false, 'Catalog view must show Select to Build footer');
+
+  // Tapping "Select to Build" inside the modal selects the building and closes the modal
+  binfoDom.get('btn-binfo-select-build').trigger('click');
+  assert.equal(selectedFromModal, firstCardId, 'Select to Build must select the inspected building');
+  assert.equal(binfoDom.get('building-info-modal').classList.contains('hidden'), true);
+
+  // Classic mode outside Tutorial hides Role & Strategy box; Tutorial forces it visible even in Classic mode
+  const openSpot9 = findOpenSpots(s1Scene9, 1, 1)[0];
+  const placed9 = placement.placeBuilding(s1Scene9, placement.getBuildingDef('water_station'), openSpot9.gx, openSpot9.gy).building;
+  sim9.difficulty = 'classic';
+  ui9.openBuildingInfoModal(
+    { building: placed9, source: 'map' },
+    { scene: s1Scene9, simState: sim9, clockState: clk9, currentScenario: scenarios.getScenarioDef('s1') }
+  );
+  assert.equal(binfoDom.get('binfo-live-row').classList.contains('hidden'), false, 'Map inspection must show live construction/active status');
+  assert.equal(binfoDom.get('binfo-strategy-box').classList.contains('hidden'), true, 'Classic mode outside tutorial must hide Guided Strategy box');
+  ui9.openBuildingInfoModal(
+    { building: placed9, source: 'map' },
+    { scene: s1Scene9, simState: sim9, clockState: clk9, currentScenario: scenarios.getScenarioDef('tutorial_0') }
+  );
+  assert.equal(binfoDom.get('binfo-strategy-box').classList.contains('hidden'), false, 'Scenario 0 Tutorial must always show Guided Strategy box');
+  ui9.closeBuildingInfoModal();
+
+  // Secret 7-tap version badge trigger (< 4s) -> opens #dev-console-modal -> /unlock dawah26 & /lock
+  assert.equal(scenarios.isDevUnlockActive(), false);
+  for (let tap = 0; tap < 6; tap++) {
+    globalThis.document.dispatchClick(binfoDom.get('mm-version-tag'));
+    assert.equal(binfoDom.get('dev-console-modal').classList.contains('hidden'), true, 'Dev Console must remain hidden before 7th tap');
+  }
+  globalThis.document.dispatchClick(binfoDom.get('mm-version-tag'));
+  assert.equal(binfoDom.get('dev-console-modal').classList.contains('hidden'), false, '7th tap within 4s must open Dev Console');
+
+  const unlockRes = ui9.executeDevCommand('/unlock dawah26');
+  assert.equal(unlockRes.ok && unlockRes.action === 'unlocked', true);
+  assert.equal(scenarios.isDevUnlockActive(), true);
+  assert.equal(devUnlockedCallbackState, true);
+  assert.equal(scenarios.isScenarioUnlocked('s13', storage.getDefaultProgression()), true, '/unlock dawah26 must unlock Scenario 13');
+  assert.equal(scenarios.isScenarioUnlocked('endless', storage.getDefaultProgression()), true, '/unlock dawah26 must unlock Endless Khidmah');
+
+  const lockRes = ui9.executeDevCommand('/lock');
+  assert.equal(lockRes.ok && lockRes.action === 'locked', true);
+  assert.equal(scenarios.isDevUnlockActive(), false);
+  assert.equal(scenarios.isNoLimitActive(), false);
+  assert.equal(devUnlockedCallbackState, false);
+  assert.equal(scenarios.isScenarioUnlocked('s13', storage.getDefaultProgression()), false, '/lock must restore normal saved progression');
+
+  // Test /no-limit dawah26: unlocks all scenarios AND grants Unlimited (অসীম) funds specifically in Endless Khidmah
+  const badNoLim = ui9.executeDevCommand('/no-limit wrongpass');
+  assert.equal(badNoLim.ok, false);
+  assert.equal(scenarios.isNoLimitActive(), false);
+
+  const noLimRes = ui9.executeDevCommand('/no-limit dawah26');
+  assert.equal(noLimRes.ok && noLimRes.action === 'no_limit', true);
+  assert.equal(scenarios.isDevUnlockActive(), true);
+  assert.equal(scenarios.isNoLimitActive(), true);
+  assert.equal(scenarios.isScenarioUnlocked('s13', storage.getDefaultProgression()), true);
+  assert.equal(scenarios.isScenarioUnlocked('endless', storage.getDefaultProgression()), true);
+  assert.equal(scenarios.isEndlessNoLimit(scenarios.getScenarioDef('endless')), true, 'Endless Khidmah must activate unlimited funds under /no-limit');
+  assert.equal(scenarios.isEndlessNoLimit(scenarios.getScenarioDef('s1')), false, 'Campaign scenarios must NOT get unlimited funds under /no-limit');
+  assert.equal(scenarios.isEndlessNoLimit(scenarios.getScenarioDef('s13')), false, 'Scenario 13 must NOT get unlimited funds under /no-limit');
+
+  const endlessScene9 = scenarios.buildScenarioScene('endless');
+  const endlessSim9 = simulation.createSimulationState({
+    funds: 25000,
+    popularity: 500,
+    difficulty: 'guided',
+    unlockedBuildingIds: new Set(config.PLAYER_SPRITE_KEYS),
+  });
+  endlessSim9.unlimitedFunds = scenarios.isEndlessNoLimit(scenarios.getScenarioDef('endless'));
+  assert.equal(endlessSim9.unlimitedFunds, true);
+
+  // Verify HUD Funds displays "Unlimited" in EN and "অসীম" in BN (not romaji) for Endless Khidmah, and numeric funds on s1
+  i18n.setLanguage('en', { persist: false });
+  ui9.updateHud({
+    simState: endlessSim9,
+    clockState: clk9,
+    bankState: { activeLoan: null, frozen: false },
+    currentScenario: scenarios.getScenarioDef('endless'),
+    scene: endlessScene9,
+    endlessContinued: false,
+  });
+  assert.equal(binfoDom.get('hud-funds').textContent, 'Unlimited', 'EN Endless HUD funds must display "Unlimited"');
+  assert.equal(binfoDom.get('hud-funds-net').classList.contains('hidden'), true, 'Daily net rate must hide alongside Unlimited');
+
+  i18n.setLanguage('bn', { persist: false });
+  ui9.updateHud({
+    simState: endlessSim9,
+    clockState: clk9,
+    bankState: { activeLoan: null, frozen: false },
+    currentScenario: scenarios.getScenarioDef('endless'),
+    scene: endlessScene9,
+    endlessContinued: false,
+  });
+  assert.equal(binfoDom.get('hud-funds').textContent, 'অসীম', 'BN Endless HUD funds must display authentic Bangla "অসীম"');
+
+  // Campaign Scenario 1 still shows normal numeric currency even while /no-limit is active
+  i18n.setLanguage('en', { persist: false });
+  sim9.unlimitedFunds = scenarios.isEndlessNoLimit(scenarios.getScenarioDef('s1'));
+  ui9.updateHud({
+    simState: sim9,
+    clockState: clk9,
+    bankState: { activeLoan: null, frozen: false },
+    currentScenario: scenarios.getScenarioDef('s1'),
+    scene: s1Scene9,
+    endlessContinued: false,
+  });
+  assert.equal(binfoDom.get('hud-funds').textContent, '$9,000', 'Campaign scenario must still display numeric funds');
+
+  // Verify unlimited funds upgrades & half-day negative upkeep immunity in Endless Khidmah
+  endlessSim9.funds = 5; // even with $5 nominal, upgrades succeed without deducting funds
+  const firstWaterUpgId = placement.getBuildingDef('water_station').upgrades[0].id;
+  const upgRes9 = placement.purchaseUpgrade(placed9, firstWaterUpgId, endlessSim9, { bankFrozen: false });
+  assert.equal(upgRes9.ok, true, 'Upgrade purchase must succeed under unlimitedFunds');
+  assert.equal(endlessSim9.funds, 5, 'Upgrade purchase must not deduct funds under unlimitedFunds');
+  const simEngNoLim = new simulation.SimulationEngine({ funds: 100 });
+  simEngNoLim.getState().unlimitedFunds = true;
+  const openSpotEnd = findOpenSpots(endlessScene9, 2, 1)[0];
+  const masjidEnd = placement.placeBuilding(endlessScene9, placement.getBuildingDef('neighborhood_masjid'), openSpotEnd.gx, openSpotEnd.gy).building;
+  masjidEnd.isConstructing = false;
+  masjidEnd.isConstructed = true;
+  masjidEnd.constructionDaysLeft = 0;
+  masjidEnd.constructionDaysRemaining = 0;
+  simEngNoLim.processHalfDayTick(endlessScene9, clk9, { type: 'morning_to_night' });
+  assert.ok(simEngNoLim.getState().funds >= 100, 'Negative upkeep must never drain funds when unlimitedFunds is active');
+
+  // Verify District Zone tags are completely omitted from nature items & raw natural terrain in EN and BN,
+  // while preserved on actual civic/city buildings!
+  for (const lang of ['en', 'bn']) {
+    i18n.setLanguage(lang, { persist: false });
+    const allDistrictNames = config.DISTRICT_TYPES.map((d) => i18n.t(`district.${d}.name`, null, lang));
+    for (const scId of ['s2', 's7', 's11', 's13', 'endless']) {
+      const testSc = scenarios.buildScenarioScene(scId);
+      for (let gy = 0; gy < testSc.height; gy++) {
+        for (let gx = 0; gx < testSc.width; gx++) {
+          const tile = testSc.tiles[gy][gx];
+          const occ = tile.occupiedBy;
+          if (occ && config.isNatureLandscapeEntity(occ)) {
+            assert.equal(tile.district, null, `${scId} nature tile (${gx},${gy}) [${occ.spriteKey}] must have district=null`);
+            ui9.renderCityTileBanner(tile);
+            const bannerTxt = binfoDom.get('tile-info-text').textContent;
+            for (const dn of allDistrictNames) {
+              assert.equal(bannerTxt.includes(dn), false, `Nature item ${occ.spriteKey} (${lang}) banner must omit District Zone tag "${dn}": ${bannerTxt}`);
+            }
+          } else if (!occ && !tile.slotType && (tile.terrain === 'empty_land' || tile.terrain === 'sea' || tile.terrain === 'water')) {
+            ui9.renderCityTileBanner(tile);
+            const bannerTxt = binfoDom.get('tile-info-text').textContent;
+            for (const dn of allDistrictNames) {
+              assert.equal(bannerTxt.includes(dn), false, `Raw terrain ${tile.terrain} (${lang}) banner must omit District Zone tag "${dn}": ${bannerTxt}`);
+            }
+          }
+        }
+      }
+    }
+    // Confirm actual non-nature city buildings STILL display their District Zone tag
+    const cityStructTile = s1Scene9.tiles.flat().find((t) => t.occupiedBy && !t.occupiedBy.isPlayer && t.occupiedBy.spriteKey !== 'vacant_lot' && !config.isNatureLandscapeEntity(t.occupiedBy) && t.district);
+    assert.ok(cityStructTile, 'Expected at least one zoned civic/city building in s1');
+    ui9.renderCityTileBanner(cityStructTile);
+    assert.ok(
+      binfoDom.get('tile-info-text').textContent.includes(i18n.t(`district.${cityStructTile.district}.name`, null, lang)),
+      `Actual civic/city building (${lang}) must still display its District Zone tag`
+    );
+  }
+  i18n.setLanguage('en', { persist: false });
+
+  // Reset dev console back to locked default!
+  ui9.executeDevCommand('/lock');
+  assert.equal(scenarios.isDevUnlockActive(), false);
+  assert.equal(scenarios.isNoLimitActive(), false);
+
+  globalThis.document = prevDoc9;
+
+  // 9.7 Keyframed Smooth Day <-> Night Crossfade (nightBlend), Zero Smoke/Steam, Mainland Mangroves/Beaches & 0x Freeze
+  assert.equal(/STEAM_EMITTER_SPRITES|_steamPuffs|_steamSprites|steamPuff/i.test(rendererSrc9), false, 'All procedural building smoke/steam puff code must be completely removed from renderer.js');
+  assert.ok(rendererSrc9.includes('const stepDt = clampedDt * rawGameSpeed;'), 'renderer.js must scale procedural stepDt by rawGameSpeed');
+  assert.ok(rendererSrc9.includes('triggerPlacementPop(') && rendererSrc9.includes('triggerCompletionGleam('));
+  assert.ok(rendererSrc9.includes('FOLIAGE_SWAY_SPRITES'), 'renderer.js must preserve gentle foliage sway');
+  assert.ok(rendererSrc9.includes('nightOverlay') && rendererSrc9.includes('nightBlend >= 0.995') && rendererSrc9.includes('nightBlend > 0.005'), 'renderer.js must implement ghosting-free nightOverlay crossfade');
+  assert.ok(
+    rendererSrc9.includes("!e.isSea && scene.tiles?.[e.gy]?.[e.gx]?.terrain === 'water'"),
+    'Water glints must strictly exclude coastal sea tiles'
+  );
+
+  // Verify computeNightBlend smoothstep curve (0 -> 1 -> 0) with seamless u=0.50 transition
+  assert.equal(computeNightBlend(0.0), 0.0, 'Morning Day must have nightBlend = 0');
+  assert.equal(computeNightBlend(0.35), 0.0, 'Early golden sunset must keep nightBlend = 0');
+  assert.equal(computeNightBlend(0.42), 0.0, 'Dusk crossfade start must be 0');
+  let prevBlend = 0;
+  for (let u = 0.43; u <= 0.53; u = Math.round((u + 0.01) * 100) / 100) {
+    const nb = computeNightBlend(u);
+    assert.ok(nb > prevBlend && nb <= 1.0, `Dusk nightBlend must rise monotonically at u=${u} (${prevBlend} -> ${nb})`);
+    prevBlend = nb;
+  }
+  assert.ok(Math.abs(computeNightBlend(0.499) - computeNightBlend(0.501)) < 0.04, 'nightBlend must cross u=0.50 seamlessly without snapping');
+  assert.equal(computeNightBlend(0.65), 1.0, 'Full Night must hold nightBlend = 1.0');
+  assert.equal(computeNightBlend(0.80), 1.0, 'Pre-dawn start must be 1.0');
+  prevBlend = 1.0;
+  for (let u = 0.81; u <= 0.93; u = Math.round((u + 0.01) * 100) / 100) {
+    const nb = computeNightBlend(u);
+    assert.ok(nb < prevBlend && nb >= 0.0, `Dawn nightBlend must fall monotonically at u=${u} (${prevBlend} -> ${nb})`);
+    prevBlend = nb;
+  }
+  assert.equal(computeNightBlend(0.96), 0.0, 'Morning return must hold nightBlend = 0.0');
+  assert.equal(evaluateSkyCycle(0.475).nightBlend, computeNightBlend(0.475), 'evaluateSkyCycle must expose nightBlend');
+
+  const animRenderer = new IsometricRenderer(null, { mapWidth: 26, mapHeight: 26, resolutionMode: 'hd' });
+  // Verify nightBlend freezes completely when paused (gameSpeed === 0)
+  const freezeScene = { dayCycleProgress: 0.46 };
+  const p0 = animRenderer._resolveSkyCycleProgress(freezeScene, 1);
+  assert.ok(Math.abs(p0 - 0.46) < 1e-6);
+  freezeScene.dayCycleProgress = 0.52;
+  const pPaused = animRenderer._resolveSkyCycleProgress(freezeScene, 0);
+  assert.ok(Math.abs(pPaused - 0.46) < 1e-6, 'Sky cycle & nightBlend must freeze completely when gameSpeed === 0');
+
+  animRenderer.triggerPlacementPop('b_test_1');
+  const popBefore = animRenderer._popAnims.get('b_test_1').elapsed;
+  const multAt0 = animRenderer._evalPopMultiplier('b_test_1', 0);
+  assert.ok(Math.abs(multAt0 - 0.76) < 1e-6, 'Placement pop must start at 0.76x scale');
+  assert.equal(animRenderer._popAnims.get('b_test_1').elapsed, popBefore, 'Placement bounce must freeze completely at stepDt=0 (0x pause)');
+
+  // Test ambient particles at stepDt = 0 (Paused): zero water glints spawn
+  const coastalScene9 = scenarios.buildScenarioScene('s7');
+  animRenderer._updateAmbientLifeParticles(coastalScene9, 0, [{ x: 20, y: 20 }], -9999, 9999, -9999, 9999, 0.5);
+  assert.equal(animRenderer._waterGlints.some((g) => g.active), false, 'Water glints must not spawn or advance at 0x pause');
+
+  // Unpaused at 4x (stepDt = 0.05 * 4 = 0.20s): bounce advances toward overshoot 1.05x -> settles to 1.0x, and water glints spawn
+  const multMid = animRenderer._evalPopMultiplier('b_test_1', 0.16);
+  assert.ok(multMid > 1.0 && multMid <= 1.051, `Placement pop must overshoot smoothly toward 1.05x (got ${multMid})`);
+  const multDone = animRenderer._evalPopMultiplier('b_test_1', 0.20);
+  assert.equal(multDone, 1.0, 'Placement pop must settle cleanly back to 1.0x');
+  animRenderer._updateAmbientLifeParticles(coastalScene9, 0.30, [{ x: 20, y: 20 }], -9999, 9999, -9999, 9999, 0.5);
+  assert.equal(animRenderer._waterGlints.some((g) => g.active), true, 'Inland water glints must spawn when unpaused');
+  animRenderer.triggerCompletionGleam({ id: 'b_done_1', gx: 4, gy: 4, size: 1 });
+  assert.equal(animRenderer._completionGleams.some((g) => g.active), true, 'Completion gleam glints must trigger on construction completion');
+
+  // Verify 100% of nat_mangrove_cluster and nat_beach_palm instances across all 15 scenarios sit directly adjacent
+  // to mainland empty_land grass tiles with zero multi-tile footprint overlaps!
+  let verifiedMangroves = 0;
+  let verifiedBeaches = 0;
+  for (const scDef of scenarios.getAllScenarios()) {
+    const scScene = scenarios.buildScenarioScene(scDef.id);
+    const sw = scScene.width;
+    const sh = scScene.height;
+    const occGrid = Array.from({ length: sh }, () => Array(sw).fill(null));
+    for (const st of scScene.structures) {
+      const sz = st.size || 1;
+      for (let dy = 0; dy < sz; dy++) {
+        for (let dx = 0; dx < sz; dx++) {
+          const tx = st.gx + dx;
+          const ty = st.gy + dy;
+          assert.ok(tx >= 0 && ty >= 0 && tx < sw && ty < sh, `${scDef.id}: ${st.id} out of bounds`);
+          assert.equal(occGrid[ty][tx], null, `${scDef.id}: footprint overlap at (${tx},${ty}) between ${occGrid[ty][tx]} and ${st.spriteKey}`);
+          occGrid[ty][tx] = st.spriteKey;
+          const tile = scScene.tiles[ty][tx];
+          assert.notEqual(tile.terrain, 'road', `${scDef.id}: ${st.spriteKey} overlaps road at (${tx},${ty})`);
+          assert.equal(tile.isBridge, false, `${scDef.id}: ${st.spriteKey} overlaps bridge at (${tx},${ty})`);
+          assert.notEqual(tile.slotType, 'city_dev_lot', `${scDef.id}: ${st.spriteKey} overlaps city_dev_lot at (${tx},${ty})`);
+          if (tile.slotType === 'vacant_lot') {
+            assert.equal(st.spriteKey, 'vacant_lot', `${scDef.id}: ${st.spriteKey} overlaps vacant_lot at (${tx},${ty})`);
+          }
+        }
+      }
+    }
+
+    // Connected mainland landmass BFS (components >= 20 land tiles)
+    const mainland = Array.from({ length: sh }, () => Array(sw).fill(false));
+    const vis = Array.from({ length: sh }, () => Array(sw).fill(false));
+    const isLand = (lx, ly) => scScene.tiles[ly][lx].terrain !== 'sea' && scScene.tiles[ly][lx].terrain !== 'water';
+    for (let sy = 0; sy < sh; sy++) {
+      for (let sx = 0; sx < sw; sx++) {
+        if (vis[sy][sx] || !isLand(sx, sy)) continue;
+        const q = [[sx, sy]];
+        vis[sy][sx] = true;
+        for (let qi = 0; qi < q.length; qi++) {
+          const [cx, cy] = q[qi];
+          for (const [ox, oy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+            const nx = cx + ox;
+            const ny = cy + oy;
+            if (nx >= 0 && ny >= 0 && nx < sw && ny < sh && !vis[ny][nx] && isLand(nx, ny)) {
+              vis[ny][nx] = true;
+              q.push([nx, ny]);
+            }
+          }
+        }
+        if (q.length >= 20) {
+          for (const [cx, cy] of q) mainland[cy][cx] = true;
+        }
+      }
+    }
+
+    for (const st of scScene.structures) {
+      if (st.spriteKey !== 'nat_mangrove_cluster' && st.spriteKey !== 'nat_beach_palm') continue;
+      if (st.spriteKey === 'nat_mangrove_cluster') verifiedMangroves += 1;
+      else verifiedBeaches += 1;
+      const sz = st.size || 1;
+      let adjMainlandGrass = 0;
+      for (let dy = 0; dy < sz; dy++) {
+        for (let dx = 0; dx < sz; dx++) {
+          const fx = st.gx + dx;
+          const fy = st.gy + dy;
+          for (const [ox, oy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+            const nx = fx + ox;
+            const ny = fy + oy;
+            if (nx < 0 || ny < 0 || nx >= sw || ny >= sh) continue;
+            if (nx >= st.gx && nx < st.gx + sz && ny >= st.gy && ny < st.gy + sz) continue;
+            if (mainland[ny][nx] && scScene.tiles[ny][nx].terrain === 'empty_land') {
+              adjMainlandGrass += 1;
+            }
+          }
+        }
+      }
+      assert.ok(
+        adjMainlandGrass >= 1,
+        `${scDef.id}: ${st.spriteKey} at (${st.gx},${st.gy}) must be directly adjacent to mainland grass (got adjMainlandGrass=${adjMainlandGrass})`
+      );
+    }
+  }
+  assert.ok(verifiedMangroves >= 10 && verifiedBeaches >= 15, `Expected mangroves>=10 & beaches>=15 across scenarios (got ${verifiedMangroves}, ${verifiedBeaches})`);
+
+  // 9.8 HUD Name <-> Value+Rate Spacing, Bangla তহবিল Width & Mi A1 Responsive CSS + Tutorial Clean Lots + Haptics
+  assert.ok(/\.stat-row\s*\{[^}]*display:\s*flex;[^}]*justify-content:\s*space-between;/s.test(css9), '.stat-row must keep wide space-between gap between Name and Value');
+  assert.ok(/\.stat-val-group\s*\{[^}]*display:\s*inline-flex;[^}]*gap:\s*4px;/s.test(css9), '.stat-val-group must group Value and Rate with tight 4px gap');
+  assert.ok(css9.includes('min-width: 226px') && css9.includes('max-width: min(268px'), 'Bangla HUD card must enforce 226px..268px breathing room');
+  assert.ok(css9.includes('.tutorial-highlight-pulse') && css9.includes('.tutorial-ui-arrow'), 'Tutorial highlight pulse and floating arrow CSS must exist');
+
+  // Verify Scenario 0 Tutorial guided coordinates are all valid unobstructed placements
+  const tutScene = scenarios.buildScenarioScene('tutorial_0');
+  for (const [bId, gx, gy] of [['water_station', 8, 6], ['musalla', 8, 8], ['waqf_shop', 6, 8]]) {
+    const v = placement.validatePlacement(tutScene, placement.getBuildingDef(bId), gx, gy);
+    assert.equal(v.valid, true, `Tutorial Scenario 0 lot (${gx},${gy}) for ${bId} must be valid and unobstructed`);
+  }
+  assert.equal(typeof TutorialController.prototype.updateFrame, 'function', 'TutorialController must expose per-frame updateFrame tracker');
+
+  // Verify HapticsEngine patterns & toggle safety
+  assert.ok(haptics instanceof HapticsEngine);
+  assert.equal(HAPTIC_PATTERNS.place, 15);
+  assert.equal(HAPTIC_PATTERNS.speedSwitch, 10);
+  assert.deepEqual(Array.from(HAPTIC_PATTERNS.victory), [18, 35, 22]);
+  const testHap = new HapticsEngine({ enabled: false });
+  assert.equal(testHap.place(), false, 'Disabled HapticsEngine must never vibrate');
+  testHap.setEnabled(true);
+  assert.equal(testHap.isEnabled(), true);
+  assert.equal(testHap.speedSwitch(), false, 'Headless HapticsEngine without navigator.vibrate must safely no-op');
+
+  recordPass('9. v2.6.0 Day-Night Crossfade, Zero Smoke, Mainland Coast, Zone Tags, /no-limit, HUD & Haptics', 'Verified smooth nightBlend crossfade (zero ghosting), zero building smoke, 100% mainland-connected mangroves/beaches, zero District Zone tags on nature/terrain, /unlock & /no-limit dawah26 (Unlimited / অসীম in Endless Khidmah), 0x freeze, tight HUD value+rate spacing, Tutorial 0, and safe Haptics.');
 }
 
 console.log('\n============================================================');
-console.log('DAWAH v2.5.1 — FULL E2E AUDIT REPORT');
+console.log('DAWAH v2.6.0 — FULL E2E AUDIT REPORT');
 console.log('============================================================');
 for (const r of results) {
   console.log(`[PASS] ${r.section}\n       ${r.detail}`);

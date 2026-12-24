@@ -6,7 +6,7 @@
  *  - 0x (Paused): Clock frozen; pan/zoom/inspect remain active.
  *  - 1x (Normal): Morning = 20.0s, Night = 20.0s (40.0s per full day).
  *  - 2x (Double): Morning = 10.0s, Night = 10.0s (20.0s per full day).
- *  - 3x (Triple): Morning = 6.67s, Night = 6.67s (13.33s per full day).
+ *  - 4x (Quad):   Morning = 5.0s, Night = 5.0s (10.0s per full day).
  *
  * Simplified 12-Month Islamic Calendar:
  *  - 12 Months (Muharram .. Dhul Hijjah), 7 Days per month (Saturday .. Jumu'ah).
@@ -35,13 +35,14 @@ import { getSpriteBusyMode, getSpriteFrameCount } from './assets.js';
 const EPSILON = 1e-9;
 
 export function createClockState(initial = {}) {
+  const rawSpeed = initial.speed === 3 ? 4 : initial.speed;
   return {
     year: initial.year ?? 1,
     month: initial.month ?? 1,
     day: initial.day ?? 1,
     phase: initial.phase === DAY_PHASES.NIGHT ? DAY_PHASES.NIGHT : DAY_PHASES.MORNING,
     phaseElapsedSec: initial.phaseElapsedSec ?? 0,
-    speed: SPEED_MULTIPLIERS.includes(initial.speed) ? initial.speed : SPEED_NORMAL,
+    speed: SPEED_MULTIPLIERS.includes(rawSpeed) ? rawSpeed : SPEED_NORMAL,
     totalHalfDays: initial.totalHalfDays ?? 0,
     totalDaysElapsed: initial.totalDaysElapsed ?? 0,
   };
@@ -77,6 +78,19 @@ export function getPhaseProgress(clock) {
   const dur = getPhaseDurationSec(clock?.phase);
   if (dur <= 0) return 0;
   return Math.max(0, Math.min(1, (clock?.phaseElapsedSec || 0) / dur));
+}
+
+/**
+ * Continuous [0, 1) full-day cycle progress synced with the clock:
+ *  - [0.0, 0.5): DAY_PHASES.MORNING (Day -> warm sunset -> deep dusk; Day sprites remain active)
+ *  - [0.5, 1.0): DAY_PHASES.NIGHT   (Night -> pale dawn -> Day; Night/lit-window frames active)
+ */
+export function getDayCycleProgress(clock) {
+  const p = getPhaseProgress(clock);
+  if (isNightPhase(clock)) {
+    return Math.max(0.5, Math.min(1, 0.5 + p * 0.5));
+  }
+  return Math.max(0, Math.min(0.499999, p * 0.5));
 }
 
 export class GameClock {
@@ -219,6 +233,9 @@ export function syncSceneFrames(scene, clock) {
 
   scene.isNight = night;
   scene.isBusyNight = night && busyCalendar;
+  scene.dayPhase = night ? DAY_PHASES.NIGHT : DAY_PHASES.MORNING;
+  scene.phaseProgress = getPhaseProgress(clock);
+  scene.dayCycleProgress = getDayCycleProgress(clock);
   scene.defaultFrameIndex = night ? FRAME_INDEX.NIGHT : FRAME_INDEX.DAY;
 
   if (!Array.isArray(scene.structures)) return;

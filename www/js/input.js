@@ -10,7 +10,8 @@
 import { CONTROL_MODES, DEFAULT_CONTROL_MODE, MAX_ZOOM, MIN_ZOOM } from './config.js';
 
 const DRAG_THRESHOLD_PX = 6;
-const TOUCH_TAP_THRESHOLD_PX = 10;
+const TAP_MAX_TRAVEL_PX = 8;
+const TOUCH_TAP_THRESHOLD_PX = 8;
 const TOUCH_TAP_MAX_MS = 350;
 const SYNTHETIC_MOUSE_GUARD_MS = 450;
 const INERTIA_FRICTION = 0.88;
@@ -335,13 +336,15 @@ export class InputController {
       return;
     }
 
-    if (!wasDragging && btn === 0 && e.target === this.canvas && this.onTileTap) {
+    const travelPx = Math.hypot(pt.x - this.mouseStartX, pt.y - this.mouseStartY);
+    if (!wasDragging && travelPx < TAP_MAX_TRAVEL_PX && btn === 0 && e.target === this.canvas && this.onTileTap) {
       const grid = this.renderer.screenToGrid(pt.x, pt.y);
       this.onTileTap({
         gx: grid.gx,
         gy: grid.gy,
         screenX: pt.x,
         screenY: pt.y,
+        travelPx,
         source: 'mouse',
       });
     }
@@ -435,7 +438,7 @@ export class InputController {
 
     if (this.touchMode === 'ghost' && e.touches.length === 1) {
       const pt = this._toCanvasCoords(e.touches[0].clientX, e.touches[0].clientY);
-      if (Math.hypot(pt.x - this.touchStartX, pt.y - this.touchStartY) > TOUCH_TAP_THRESHOLD_PX) {
+      if (Math.hypot(pt.x - this.touchStartX, pt.y - this.touchStartY) >= TOUCH_TAP_THRESHOLD_PX) {
         this.touchMoved = true;
       }
       const grid = this.renderer.screenToGrid(pt.x, pt.y);
@@ -455,7 +458,7 @@ export class InputController {
       const dx = pt.x - this.touchLastX;
       const dy = pt.y - this.touchLastY;
 
-      if (Math.hypot(pt.x - this.touchStartX, pt.y - this.touchStartY) > TOUCH_TAP_THRESHOLD_PX) {
+      if (Math.hypot(pt.x - this.touchStartX, pt.y - this.touchStartY) >= TOUCH_TAP_THRESHOLD_PX) {
         this.touchMoved = true;
       }
 
@@ -546,13 +549,15 @@ export class InputController {
       const pt = changed
         ? this._toCanvasCoords(changed.clientX, changed.clientY)
         : { x: this.touchLastX, y: this.touchLastY };
-      const grid = this.renderer.screenToGrid(pt.x, pt.y);
-      if (this.onTileTap) {
+      const travelPx = Math.hypot(pt.x - this.touchStartX, pt.y - this.touchStartY);
+      if (travelPx < TAP_MAX_TRAVEL_PX && this.onTileTap) {
+        const grid = this.renderer.screenToGrid(pt.x, pt.y);
         this.onTileTap({
           gx: grid.gx,
           gy: grid.gy,
           screenX: pt.x,
           screenY: pt.y,
+          travelPx,
           source: 'touch',
         });
       }

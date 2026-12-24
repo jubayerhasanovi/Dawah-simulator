@@ -3,7 +3,7 @@
  * Pure ES6 module — zero side effects, zero audio, strict 71-sprite dual-resolution catalog.
  */
 
-export const GAME_VERSION = '2.5.1';
+export const GAME_VERSION = '2.6.0';
 export const ALLOW_DEV_UNLOCK_ALL = false;
 export const STORAGE_KEY_PREFIX = 'icdt_v1_';
 
@@ -65,12 +65,12 @@ export const DAY_PHASES = Object.freeze({
 export const SPEED_PAUSED = 0;
 export const SPEED_NORMAL = 1;
 export const SPEED_DOUBLE = 2;
-export const SPEED_TRIPLE = 3;
+export const SPEED_QUAD = 4;
 export const SPEED_MULTIPLIERS = Object.freeze([
   SPEED_PAUSED,
   SPEED_NORMAL,
   SPEED_DOUBLE,
-  SPEED_TRIPLE,
+  SPEED_QUAD,
 ]);
 
 // Simplified 12-Month Islamic Calendar (7 days per month; Day 7 = Jumu'ah, Month 9 = Ramadan)
@@ -253,6 +253,51 @@ export const NATURE_SPRITE_KEYS = Object.freeze([
   'nat_river_ghat_boat',
   'nat_bamboo_grove',
 ]);
+
+export const NATURE_LANDSCAPE_SPRITE_KEYS = Object.freeze([
+  ...NATURE_SPRITE_KEYS,
+  'city_park',
+  'city_tree_grove',
+  'city_flower_garden',
+  'city_open_maath',
+  'bd_pukur_ghat',
+  'bd_botgach_chattar',
+]);
+
+const NATURE_LANDSCAPE_SET = new Set(NATURE_LANDSCAPE_SPRITE_KEYS);
+
+export const RAW_NATURAL_TERRAINS = Object.freeze([
+  'empty_land',
+  'sea',
+  'water',
+  'canal',
+]);
+
+const RAW_NATURAL_TERRAIN_SET = new Set(RAW_NATURAL_TERRAINS);
+
+export function isNatureLandscapeEntity(target) {
+  if (!target) return false;
+  if (typeof target === 'string') {
+    return target.startsWith('nat_') || NATURE_LANDSCAPE_SET.has(target);
+  }
+  const cat = String(target.category || target.role || '').toLowerCase();
+  if (cat === 'nature') return true;
+  const key = String(target.spriteKey || target.defId || target.id || '');
+  if (key.startsWith('nat_') || NATURE_LANDSCAPE_SET.has(key)) return true;
+  if (typeof target.defId === 'string' && (target.defId.startsWith('nat_') || NATURE_LANDSCAPE_SET.has(target.defId))) {
+    return true;
+  }
+  if (typeof target.id === 'string' && target.id.startsWith('nat_')) return true;
+  return false;
+}
+
+export function isRawNaturalTerrainTile(tile) {
+  if (!tile) return false;
+  if (tile.isBridge) return false;
+  if (tile.slotType === 'vacant_lot' || tile.slotType === 'city_dev_lot') return false;
+  if (tile.occupiedBy && !isNatureLandscapeEntity(tile.occupiedBy)) return false;
+  return RAW_NATURAL_TERRAIN_SET.has(tile.terrain);
+}
 
 export const ALL_SPRITE_KEYS = Object.freeze([
   ...PLAYER_SPRITE_KEYS,

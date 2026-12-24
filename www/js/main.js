@@ -23,6 +23,7 @@ import { InputController } from './input.js';
 import { GameUI } from './ui.js';
 import { TutorialController } from './tutorial.js';
 import { sfx } from './sfx.js';
+import { haptics } from './haptics.js';
 import { ScenarioEditor } from './editor.js';
 import * as scenarioIO from './scenario_io.js';
 
@@ -48,6 +49,7 @@ let appSettings = storage.getDefaultSettings();
 
 let selectedCatalogId = null;
 let pendingPlacement = null;
+let lastMetMilestoneCount = 0;
 
 let rafId = 0;
 let lastFrameMs = 0;
@@ -100,6 +102,7 @@ function openScenarioEditor(existingScenario = null) {
   editingScenarioSource = existingScenario ? JSON.parse(JSON.stringify(existingScenario)) : null;
   ui.closeAllModals();
   ui.closeInspectSheet();
+  ui.closeBuildingInfoModal?.();
   document.getElementById('main-menu-screen')?.classList.add('hidden');
   const gameShell = document.getElementById('game-shell');
   if (gameShell) {
@@ -188,6 +191,7 @@ function applySettingsToRuntime() {
   if (ui) {
     ui.hapticsEnabled = appSettings.hapticsEnabled !== false;
   }
+  haptics.setEnabled(appSettings.hapticsEnabled !== false);
   if (renderer) {
     renderer.setWeatherEnabled(appSettings.weatherVisualsEnabled !== false);
   }
@@ -301,6 +305,7 @@ function startScenarioSession(scenarioId, savedSnapshot = null, difficultyOverri
   }
 
   applySettingsToRuntime();
+  sim.getState().unlimitedFunds = scenarios.isEndlessNoLimit(sc);
   sim.getState().rates = simulation.computeDailyRates(scene, sim.getState(), clock.getState());
   calendar.syncSceneFrames(scene, clock.getState());
 
@@ -309,6 +314,7 @@ function startScenarioSession(scenarioId, savedSnapshot = null, difficultyOverri
   ui.hideMainMenu();
   ui.closeAllModals();
   ui.closeInspectSheet();
+  ui.closeBuildingInfoModal?.();
 
   if (renderer) {
     const hasSavedCam = Boolean(savedSnapshot?.camera && typeof savedSnapshot.camera.x === 'number');
@@ -343,6 +349,19 @@ function startScenarioSession(scenarioId, savedSnapshot = null, difficultyOverri
 
   clearBuildSelection();
 
+  if (!sc.isEndless) {
+    const initEval = scenarios.evaluateScenarioOutcome(
+      sc,
+      scene,
+      sim.getState(),
+      bank.getState(),
+      { endlessContinued, daysElapsed: clock.getState().totalDaysElapsed || 0 }
+    );
+    lastMetMilestoneCount = (initEval.milestones || []).filter((g) => g.met).length;
+  } else {
+    lastMetMilestoneCount = 0;
+  }
+
   const ctx = getUIContext();
   ui.refreshAllVisible(ctx);
   if (tutorial) {
@@ -350,6 +369,8 @@ function startScenarioSession(scenarioId, savedSnapshot = null, difficultyOverri
       renderer,
       selectedCatalogId,
       activeCategory: ui.activeCategory,
+      buildMenuOpen: ui.buildMenuOpen,
+      buildTrayOpen: ui.dockOpen,
     });
   }
   setTileInfoText(scenarios.getScenarioBrief(sc, i18n.getLanguage(), i18n.t), { autoDismissMs: 8000 });
@@ -361,8 +382,11 @@ function startScenarioSession(scenarioId, savedSnapshot = null, difficultyOverri
 
 function getValidationOptions() {
   const s = sim.getState();
+  const hasUnlimitedFunds = Boolean(
+    s.unlimitedFunds || scenarios.isEndlessNoLimit(currentScenario)
+  );
   return {
-    funds: s.funds,
+    funds: hasUnlimitedFunds ? Number.MAX_SAFE_INTEGER : s.funds,
     popularity: s.popularity,
     unlockedIds: s.unlockedBuildingIds,
     ikhlas100Unlocked: s.ikhlas100Unlocked,
@@ -426,11 +450,17 @@ function anchorPreviewAt(gx, gy) {
   };
 
   ui.closeInspectSheet();
+  ui.closeBuildingInfoModal?.();
   // Immediately collapse entire build FAB menu back to 🔨 so ~90% of viewport stays open
   ui.closeBuildMenu();
   ui.renderPlacementBar(pendingPlacement, getUIContext());
   if (tutorial && tutorial.isActive()) {
-    tutorial.refresh(scene);
+    tutorial.refresh(scene, {
+      selectedCatalogId,
+      activeCategory: ui.activeCategory,
+      buildMenuOpen: ui.buildMenuOpen,
+      buildTrayOpen: ui.dockOpen,
+    });
   }
 }
 
@@ -457,7 +487,8 @@ function finalizePlacement({ def, gx, gy, facing, durationDays = null, speakerVo
     return;
   }
 
-  // Pure non-musical Foley SFX feedback matching action type
+  // Pure non-musical Foley SFX + crisp 15ms tactile placement pulse
+  haptics.place();
   if (def.id === 'water_station') {
     sfx.play('water');
   } else if (
@@ -470,19 +501,27 @@ function finalizePlacement({ def, gx, gy, facing, durationDays = null, speakerVo
   }
 
   const s = sim.getState();
-  s.funds = Math.round((s.funds - result.building.upfrontPaid) * 100) / 100;
+  const hasUnlimitedFunds = Boolean(
+    s.unlimitedFunds || scenarios.isEndlessNoLimit(currentScenario)
+  );
+  if (!hasUnlimitedFunds) {
+    s.funds = Math.round((s.funds - result.building.upfrontPaid) * 100) / 100;
+  }
   s.rates = simulation.computeDailyRates(scene, s, clock.getState());
   scene.selectedStructure = result.building;
   calendar.syncSceneFrames(scene, clock.getState());
 
   if (renderer) {
-    renderer.addFloatingPopup({
-      gx: result.building.gx,
-      gy: result.building.gy,
-      size: result.building.size,
-      text: i18n.formatMoney(-result.building.upfrontPaid),
-      color: '#ffd86b',
-    });
+    renderer.triggerPlacementPop(result.building.id);
+    if (!hasUnlimitedFunds) {
+      renderer.addFloatingPopup({
+        gx: result.building.gx,
+        gy: result.building.gy,
+        size: result.building.size,
+        text: i18n.formatMoney(-result.building.upfrontPaid),
+        color: '#ffd86b',
+      });
+    }
   }
 
   if (result.building.isTemporaryEvent) {
@@ -497,9 +536,9 @@ function finalizePlacement({ def, gx, gy, facing, durationDays = null, speakerVo
   }
 
   clearBuildSelection();
+  ui.closeBuildMenu();
   const ctx = getUIContext();
   ui.updateHud(ctx);
-  ui.renderInspectSheet(result.building, ctx);
   if (tutorial) {
     tutorial.onBuildingPlaced(result.building, scene);
   }
@@ -558,6 +597,7 @@ function handleHalfDayTransition(transition) {
   }
   if (renderer) {
     for (const c of summary.completedConstructions) {
+      renderer.triggerCompletionGleam(c);
       renderer.addFloatingPopup({
         gx: c.gx,
         gy: c.gy,
@@ -586,6 +626,7 @@ function handleHalfDayTransition(transition) {
     if (scene.selectedStructure && scene.selectedStructure.id === ev.id) {
       scene.selectedStructure = null;
       ui.closeInspectSheet();
+      ui.closeBuildingInfoModal?.();
     }
   }
 
@@ -614,11 +655,23 @@ function handleHalfDayTransition(transition) {
     bank.getState(),
     { endlessContinued, daysElapsed: cState.totalDaysElapsed || 0 }
   );
+  const nowMetCount = (outcome.milestones || []).filter((g) => g.met).length;
+  if (!currentScenario?.isEndless && !endlessContinued && nowMetCount > lastMetMilestoneCount) {
+    lastMetMilestoneCount = nowMetCount;
+    if (outcome.status !== 'victory') {
+      haptics.victory();
+    }
+  } else {
+    lastMetMilestoneCount = nowMetCount;
+  }
   if (outcome.status === 'victory' || outcome.status === 'failed') {
     outcomeEnded = true;
     clock.setSpeed(config.SPEED_PAUSED);
-    if (outcome.status === 'victory' && !currentScenario.isCustom) {
-      progression = storage.markScenarioCompleted(currentScenario.id);
+    if (outcome.status === 'victory') {
+      haptics.victory();
+      if (!currentScenario.isCustom) {
+        progression = storage.markScenarioCompleted(currentScenario.id);
+      }
     }
     refreshValidHighlights();
     const ctx = getUIContext();
@@ -686,6 +739,9 @@ function startRenderLoop() {
       if (pendingPlacement && ui) {
         ui.positionPlacementBar(pendingPlacement, renderer);
       }
+      if (tutorial && tutorial.isActive()) {
+        tutorial.updateFrame(nowMs);
+      }
 
       if (nowMs - lastCountdownUpdateMs >= 250) {
         lastCountdownUpdateMs = nowMs;
@@ -707,6 +763,7 @@ async function boot() {
   appSettings = storage.loadSettings();
   progression = storage.loadProgression();
   i18n.setLanguage(appSettings.language, { persist: true });
+  haptics.setEnabled(appSettings.hapticsEnabled !== false);
   sfx.configure({
     sfxEnabled: appSettings.sfxEnabled !== false,
     sfxVolume: appSettings.sfxVolume ?? 70,
@@ -717,18 +774,13 @@ async function boot() {
 
   const barFill = document.getElementById('loading-bar-fill');
   const pctLabel = document.getElementById('loading-percent');
-  const statusLabel = document.getElementById('loading-status');
   const overlay = document.getElementById('loading-overlay');
 
   try {
     await Promise.all([
-      assets.loadAllAssets(({ loaded, total, percent }) => {
+      assets.loadAllAssets(({ percent }) => {
         if (barFill) barFill.style.width = `${percent}%`;
         if (pctLabel) pctLabel.textContent = i18n.formatPercent(percent);
-        if (statusLabel) {
-          statusLabel.textContent =
-            loaded >= total ? i18n.t('app.loadingReady') : i18n.t('app.loading');
-        }
       }, appSettings.resolutionMode),
       placement.loadBuildingsCatalog('./data/buildings.json'),
       scenarios.loadScenariosData('./data/scenarios.json'),
@@ -752,6 +804,9 @@ async function boot() {
       },
       onSkip: () => {
         progression = storage.markFirstLaunchSeen();
+      },
+      onAutoCloseBuildMenu: () => {
+        if (ui) ui.closeBuildMenu();
       },
     });
 
@@ -850,17 +905,22 @@ async function boot() {
           scene.hoveredTile = grid;
         }
       },
-      onTileTap: ({ gx, gy }) => {
+      onTileTap: ({ gx, gy, travelPx = 0 }) => {
         if (editor && editor.isActive()) return;
         if (onMainMenu || !scene) return;
+        if (travelPx >= 8) return;
         if (gx < 0 || gy < 0 || gx >= scene.width || gy >= scene.height) {
           scene.selectedStructure = null;
           ui.closeInspectSheet();
+          ui.closeBuildingInfoModal?.();
           setTileInfoText('');
           return;
         }
-        if (selectedCatalogId) {
+        if (selectedCatalogId || pendingPlacement || scene.inBuildMode) {
           anchorPreviewAt(gx, gy);
+          return;
+        }
+        if (tutorial && tutorial.shouldBlockInspectTap()) {
           return;
         }
         const tile = scene.tiles[gy][gx];
@@ -868,9 +928,11 @@ async function boot() {
         scene.selectedStructure = occ;
         if (occ && occ.isPlayer) {
           setTileInfoText('');
-          ui.renderInspectSheet(occ, getUIContext());
+          ui.closeInspectSheet();
+          ui.openBuildingInfoModal({ building: occ, source: 'map' }, getUIContext());
         } else {
           ui.closeInspectSheet();
+          ui.closeBuildingInfoModal?.();
           ui.renderCityTileBanner(tile);
         }
       },
@@ -940,8 +1002,28 @@ async function boot() {
       onSpeedChange: (spd) => {
         if (onMainMenu || outcomeEnded || !clock || ui.bankModalEmergency) return;
         clock.setSpeed(spd);
+        haptics.speedSwitch();
+        if (scene) {
+          scene.simSpeed = clock.getSpeed();
+          scene.simPaused = clock.getSpeed() === config.SPEED_PAUSED;
+        }
         syncAmbientRain();
         ui.updateHud(getUIContext());
+        if (tutorial && tutorial.isActive()) {
+          tutorial.refresh(scene);
+        }
+      },
+      onDevUnlockChange: () => {
+        if (sim && currentScenario) {
+          const s = sim.getState();
+          s.unlimitedFunds = scenarios.isEndlessNoLimit(currentScenario);
+          s.unlockedBuildingIds = scenarios.computeUnlockedBuildingIds(
+            currentScenario,
+            s
+          );
+        }
+        refreshValidHighlights();
+        ui.refreshAllVisible(getUIContext());
       },
       onLanguageChange: (forcedLang = null) => {
         const nextLang = forcedLang ? i18n.setLanguage(forcedLang) : i18n.toggleLanguage();
@@ -977,6 +1059,8 @@ async function boot() {
         const next = !(appSettings.hapticsEnabled !== false);
         appSettings = storage.saveSettings({ hapticsEnabled: next });
         ui.hapticsEnabled = next;
+        haptics.setEnabled(next);
+        if (next) haptics.tap();
         ui.refreshAllVisible(getUIContext());
       },
       onToggleSfx: () => {
@@ -1023,6 +1107,7 @@ async function boot() {
         const def = placement.getBuildingDef(id);
         const s = sim.getState();
         const isUnlocked =
+          scenarios.isDevUnlockActive() ||
           (def?.id === 'grand_masjid' && s.ikhlas100Unlocked) ||
           (s.unlockedBuildingIds instanceof Set
             ? s.unlockedBuildingIds.has(id)
@@ -1035,12 +1120,16 @@ async function boot() {
         pendingPlacement = null;
         scene.placementPreview = null;
         ui.closeInspectSheet();
+        ui.closeBuildingInfoModal?.();
         refreshValidHighlights();
 
-        // Immediately spawn translucent draggable ghost near viewport center
-        const viewCenter = renderer
-          ? renderer.screenToGrid(renderer.camera.viewWidth / 2, renderer.camera.viewHeight / 2)
-          : { gx: Math.floor(scene.width / 2), gy: Math.floor(scene.height / 2) };
+        // Snap directly to guided tutorial lot if Scenario 0 tutorial recommends one; otherwise nearest viewport center
+        const tutHintSpot = tutorial?.getRecommendedPlacementForCatalog?.(id);
+        const viewCenter = tutHintSpot
+          ? { gx: tutHintSpot.gx, gy: tutHintSpot.gy }
+          : renderer
+            ? renderer.screenToGrid(renderer.camera.viewWidth / 2, renderer.camera.viewHeight / 2)
+            : { gx: Math.floor(scene.width / 2), gy: Math.floor(scene.height / 2) };
         const bestSpot = placement.findNearestValidPlacement(
           scene,
           def,
@@ -1066,6 +1155,9 @@ async function boot() {
       onCancelPending: () => {
         clearBuildSelection();
         setTileInfoText('');
+        if (tutorial && tutorial.isActive()) {
+          tutorial.onCatalogSelected(null);
+        }
       },
       onConfirmPending: () => {
         if (!pendingPlacement || !pendingPlacement.validation.valid) return;
@@ -1116,7 +1208,7 @@ async function boot() {
         }
         sfx.play('complete');
         s.rates = simulation.computeDailyRates(scene, s, clock.getState());
-        if (renderer) {
+        if (renderer && !s.unlimitedFunds) {
           renderer.addFloatingPopup({
             gx: b.gx,
             gy: b.gy,
@@ -1149,6 +1241,7 @@ async function boot() {
         }
         s.rates = simulation.computeDailyRates(scene, s, clock.getState());
         ui.closeInspectSheet();
+        ui.closeBuildingInfoModal?.();
         refreshValidHighlights();
         ui.refreshAllVisible(getUIContext());
       },
@@ -1317,6 +1410,7 @@ async function boot() {
       editor,
       scenarioIO,
       sfx,
+      haptics,
       clock,
       sim,
       renderer,
@@ -1340,9 +1434,6 @@ async function boot() {
     registerOfflineServiceWorker();
   } catch (err) {
     console.error('Boot failure:', err);
-    if (statusLabel) {
-      statusLabel.textContent = String(err && err.message ? err.message : err);
-    }
   }
 }
 

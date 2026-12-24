@@ -26,7 +26,7 @@
           <h1 class="menu-title" data-i18n="app.title">Dawah</h1>
           <p class="menu-sub" data-i18n="app.subtitle">16-Bit Halal Community &amp; Waqf Strategy</p>
           <div class="menu-brand-meta">
-            <span class="menu-version-tag pill pill-ok" data-i18n="app.versionTag">v2.5.1</span>
+            <span class="menu-version-tag pill pill-ok" data-i18n="app.versionTag">v2.6.0</span>
             <button type="button" id="btn-menu-lang" class="pixel-btn pixel-btn-gold menu-lang-btn" aria-label="Toggle Language and Currency">
               <span data-i18n="app.langToggleLabel">EN/$ | বাংলা/৳</span>
             </button>
@@ -50,7 +50,7 @@
 
           <button type="button" id="btn-mm-endless" class="pixel-btn menu-btn is-locked" disabled>
             <span class="menu-btn-main" data-i18n="menu.endless">Endless Khidmah</span>
-            <span id="mm-endless-status" class="menu-btn-sub">Complete Scenario 10 to unlock Endless Khidmah</span>
+            <span id="mm-endless-status" class="menu-btn-sub">Complete Scenario 13 to unlock Endless Khidmah</span>
           </button>
 
           <button type="button" id="btn-mm-guide" class="pixel-btn menu-btn">
@@ -67,7 +67,7 @@
 
           <a id="link-download-apk" class="apk-download-link menu-span-2" href="./downloads/islamic-dawah-tycoon.apk" download="islamic-dawah-tycoon.apk">
             <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M7 2 H9 V8 H12 L8 12 L4 8 H7 Z" fill="currentColor"/><rect x="3" y="13" width="10" height="2" fill="currentColor"/></svg>
-            <span data-i18n="menu.downloadApk">Download Android APK (v2.5.1)</span>
+            <span data-i18n="menu.downloadApk">Download Android APK (v2.6.0)</span>
           </a>
         </div>
       </div>
@@ -195,9 +195,9 @@
               <div class="phase-bar-track"><div id="phase-bar-fill"></div></div>
               <div class="speed-group" role="group" aria-label="Simulation Speed">
                 <button type="button" class="pixel-btn speed-btn" data-speed="0" title="Pause">⏸</button>
-                <button type="button" class="pixel-btn speed-btn is-active" data-speed="1">1×</button>
-                <button type="button" class="pixel-btn speed-btn" data-speed="2">2×</button>
-                <button type="button" class="pixel-btn speed-btn" data-speed="3">3×</button>
+                <button type="button" class="pixel-btn speed-btn is-active" data-speed="1" data-i18n="hud.speedShort1x">1×</button>
+                <button type="button" class="pixel-btn speed-btn" data-speed="2" data-i18n="hud.speedShort2x">2×</button>
+                <button type="button" class="pixel-btn speed-btn" data-speed="4" data-i18n="hud.speedShort4x">4×</button>
               </div>
             </div>
           </section>
@@ -322,6 +322,13 @@
           </div>
         </aside>
 
+        <!-- Dynamic Screen-Space Tutorial Directional Arrow (Strictly Zero Tasweer) -->
+        <div id="tutorial-ui-arrow" class="tutorial-ui-arrow hidden" aria-hidden="true">
+          <svg viewBox="0 0 28 28" width="28" height="28">
+            <polygon points="14,25 4,13 10,13 10,3 18,3 18,13 24,13" fill="#f4c553" stroke="#091119" stroke-width="2.2" stroke-linejoin="round"/>
+          </svg>
+        </div>
+
         <!-- Interactive Scenario 0 Tutorial Callout (Draggable, Collapsible, Strictly Zero Tasweer) -->
         <aside id="tutorial-callout" class="pixel-panel tutorial-callout hidden" role="region" aria-live="polite" aria-label="Interactive Tutorial">
           <div id="tutorial-drag-header" class="tutorial-header" title="Drag to move">
@@ -436,7 +443,7 @@
         <div id="guide-apk-wrap" class="modal-actions">
           <a id="guide-download-apk" class="apk-download-link" href="./downloads/islamic-dawah-tycoon.apk" download="islamic-dawah-tycoon.apk">
             <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M7 2 H9 V8 H12 L8 12 L4 8 H7 Z" fill="currentColor"/><rect x="3" y="13" width="10" height="2" fill="currentColor"/></svg>
-            <span data-i18n="menu.downloadApk">Download Android APK (v2.5.1)</span>
+            <span data-i18n="menu.downloadApk">Download Android APK (v2.6.0)</span>
           </a>
         </div>
       </div>
@@ -447,7 +454,10 @@
       <div class="modal-card pixel-panel modal-wide modal-scroll">
         <div class="modal-header-row">
           <h2 id="settings-modal-title" data-i18n="settings.title">Game Settings</h2>
-          <button type="button" id="btn-settings-close" class="pixel-btn" data-i18n="pause.resume">Resume</button>
+          <div class="option-row">
+            <span class="menu-version-tag pill pill-ok" data-i18n="app.versionTag">v2.6.0</span>
+            <button type="button" id="btn-settings-close" class="pixel-btn" data-i18n="pause.resume">Resume</button>
+          </div>
         </div>
 
         <div class="modal-section">
@@ -498,9 +508,9 @@
         </div>
 
         <div class="modal-section">
-          <label class="modal-label" data-i18n="settings.haptics">Touch Haptics</label>
+          <label class="modal-label" data-i18n="settings.haptics">Haptics</label>
           <div class="option-row">
-            <button type="button" id="btn-settings-haptics" class="pixel-btn" data-i18n="settings.hapticsOn">Touch Haptics: On</button>
+            <button type="button" id="btn-settings-haptics" class="pixel-btn" data-i18n="settings.hapticsOn">Haptics: On</button>
             <button type="button" id="btn-menu-credits" class="pixel-btn" data-i18n="menu.credits">Credits &amp; Transparency</button>
           </div>
         </div>
@@ -543,7 +553,7 @@
           <h2 id="credits-modal-title" data-i18n="credits.title">Credits &amp; Transparency</h2>
           <button type="button" id="btn-credits-close" class="pixel-btn" data-i18n="menu.close">Close</button>
         </div>
-        <div class="menu-version-tag" data-i18n="app.versionTag">v2.5.1</div>
+        <div class="menu-version-tag" data-i18n="app.versionTag">v2.6.0</div>
 
         <div class="credits-divider" aria-hidden="true">
           <span class="credits-line"></span>
@@ -721,6 +731,89 @@
       </div>
     </div>
 
+    <!-- Comprehensive Bilingual Building Info & Inspection Modal (`ⓘ` on Build Cards + Tap-to-Inspect on Map) -->
+    <div id="building-info-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="binfo-name">
+      <div class="modal-card pixel-panel modal-wide modal-scroll binfo-modal-card">
+        <div class="binfo-header">
+          <div class="binfo-hero">
+            <canvas id="binfo-thumb" width="64" height="64" class="binfo-thumb pixel-art"></canvas>
+            <div class="binfo-title-block">
+              <div class="binfo-title-row">
+                <h2 id="binfo-name" class="binfo-title"></h2>
+                <span id="binfo-cat-pill" class="pill pill-gold"></span>
+                <span id="binfo-fp-pill" class="pill pill-ok"></span>
+              </div>
+              <p id="binfo-desc" class="binfo-desc"></p>
+              <div id="binfo-live-row" class="binfo-live-row hidden">
+                <span id="binfo-status-pill" class="pill pill-ok"></span>
+                <span id="binfo-district-line" class="binfo-district-line"></span>
+              </div>
+            </div>
+          </div>
+          <button type="button" id="btn-binfo-close" class="pixel-btn" aria-label="Close">✕</button>
+        </div>
+
+        <div id="binfo-core-grid" class="binfo-core-grid"></div>
+
+        <div class="modal-section">
+          <div class="modal-label" data-i18n="binfo.effectsHeading">Community Effects &amp; Special Mechanics</div>
+          <div id="binfo-effects-grid" class="binfo-effects-grid"></div>
+        </div>
+
+        <!-- Guided Mode "Role & Strategy" (`ভূমিকা ও কৌশল`) Helper Box -->
+        <div id="binfo-strategy-box" class="binfo-strategy-box hidden">
+          <div class="binfo-strategy-title">
+            <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><rect x="3" y="3" width="10" height="10" fill="none" stroke="#f4c553" stroke-width="1.6"/><rect x="3" y="3" width="10" height="10" transform="rotate(45 8 8)" fill="none" stroke="#f4c553" stroke-width="1.6"/></svg>
+            <span data-i18n="binfo.strategyTitle">Role &amp; Strategy</span>
+          </div>
+          <p id="binfo-strategy-body" class="binfo-strategy-body"></p>
+        </div>
+
+        <!-- Placed Building Live Controls & Upgrades (visible when inspecting a placed structure on the map) -->
+        <div id="binfo-placed-controls" class="binfo-placed-controls hidden">
+          <div id="binfo-volume-section" class="inspect-vol-section hidden">
+            <span class="modal-label" data-i18n="inspect.speakerVolume">Speaker Volume</span>
+            <div id="binfo-volume-options" class="option-row"></div>
+          </div>
+
+          <div class="inspect-actions-row">
+            <button type="button" id="btn-binfo-rotate" class="pixel-btn">↻</button>
+            <button type="button" id="btn-binfo-pause" class="pixel-btn" data-i18n="inspect.pause">Pause Operations</button>
+            <button type="button" id="btn-binfo-demolish" class="pixel-btn pixel-btn-danger" data-i18n="inspect.demolish">Demolish</button>
+          </div>
+
+          <div class="inspect-upgrades-section">
+            <div class="modal-label" data-i18n="inspect.upgradesTitle">Facility Upgrades</div>
+            <div id="binfo-upgrades-list" class="inspect-upgrades-list"></div>
+          </div>
+        </div>
+
+        <!-- Catalog Build Action Footer (visible when opened via `ⓘ` on a Build tray card) -->
+        <div id="binfo-catalog-footer" class="binfo-catalog-footer hidden">
+          <span id="binfo-build-req" class="binfo-build-req"></span>
+          <div class="option-row">
+            <button type="button" id="btn-binfo-cancel" class="pixel-btn" data-i18n="menu.close">Close</button>
+            <button type="button" id="btn-binfo-select-build" class="pixel-btn pixel-btn-gold" data-i18n="binfo.selectToBuild">Select to Build</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Secret Developer Testing Console (7-tap version badge within 4s — zero visible debug UI) -->
+    <div id="dev-console-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="dev-console-title">
+      <div class="modal-card pixel-panel dev-console-card">
+        <div class="modal-header-row">
+          <h2 id="dev-console-title" class="dev-console-title">Dev Console</h2>
+          <button type="button" id="btn-dev-console-close" class="pixel-btn">✕</button>
+        </div>
+        <div id="dev-console-output" class="dev-console-output" aria-live="polite"></div>
+        <form id="dev-console-form" class="dev-console-form" autocomplete="off">
+          <input id="dev-console-input" type="text" class="ed-input dev-console-input" placeholder="/help" spellcheck="false" autocomplete="off">
+          <button type="submit" id="btn-dev-console-run" class="pixel-btn pixel-btn-gold">↵</button>
+        </form>
+      </div>
+    </div>
+
     <!-- Loading Overlay -->
     <div id="loading-overlay" role="status" aria-live="polite">
       <div class="loading-card pixel-panel">
@@ -732,7 +825,6 @@
           <div id="loading-bar-fill"></div>
         </div>
         <div class="loading-meta">
-          <span id="loading-status" data-i18n="app.loading">Loading 71 sprite strips...</span>
           <span id="loading-percent">0%</span>
         </div>
       </div>

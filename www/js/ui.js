@@ -18,6 +18,7 @@ import * as simulation from './simulation.js';
 import * as bankMod from './bank.js';
 import * as scenarios from './scenarios.js';
 import * as scenarioIO from './scenario_io.js';
+import { haptics } from './haptics.js';
 
 // Strictly tasweer-free geometric/architectural 16-bit SVG icons (16x16 viewBox)
 export const ICONS = Object.freeze({
@@ -184,6 +185,8 @@ export class GameUI {
     this.restartArmed = false;
     this.resetAllArmed = false;
     this.hubDeleteArmedId = null;
+    this.buildingInfoTarget = null;
+    this._versionTapTimes = [];
 
     // Custom Scenario Import / Export staging state
     this.stagedImportFile = null;
@@ -550,15 +553,79 @@ export class GameUI {
       document.addEventListener('pointerdown', (e) => {
         if (!this.hapticsEnabled) return;
         const hit = e.target?.closest?.('button, .building-card');
-        if (hit && !hit.disabled && typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-          try {
-            navigator.vibrate(8);
-          } catch {
-            // Ignore vibration permission blocks
-          }
+        if (hit && !hit.disabled) {
+          haptics.tap();
+        }
+      });
+
+      // Secret 7-tap within 4s on any version badge (Main Menu, Settings, Credits) -> Dev Console
+      document.addEventListener('click', (e) => {
+        const badge = e.target?.closest?.('.menu-version-tag');
+        if (!badge) return;
+        const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+        this._versionTapTimes = this._versionTapTimes.filter((ts) => now - ts <= 4000);
+        this._versionTapTimes.push(now);
+        if (this._versionTapTimes.length >= 7) {
+          this._versionTapTimes = [];
+          this.openDevConsole();
         }
       });
     }
+
+    // Building Info Modal (`ⓘ` on Build Cards + Tap-to-Inspect on Map)
+    const closeBinfo = () => {
+      const wasMap = this.buildingInfoTarget?.source === 'map';
+      this.closeBuildingInfoModal();
+      if (wasMap) this.cb.onCloseInspect?.();
+    };
+    el('btn-binfo-close')?.addEventListener('click', closeBinfo);
+    el('btn-binfo-cancel')?.addEventListener('click', closeBinfo);
+    el('building-info-modal')?.addEventListener('click', (e) => {
+      if (e.target === el('building-info-modal')) closeBinfo();
+    });
+    el('btn-binfo-select-build')?.addEventListener('click', () => {
+      const def = this.buildingInfoTarget?.def;
+      if (!def) return;
+      this.closeBuildingInfoModal();
+      this.cb.onSelectCatalog?.(def.id);
+    });
+    el('btn-binfo-rotate')?.addEventListener('click', () => {
+      this.cb.onRotateBuilding?.();
+      if (this.buildingInfoTarget?.building) {
+        this.openBuildingInfoModal(this.buildingInfoTarget, this._lastContext);
+      }
+    });
+    el('btn-binfo-pause')?.addEventListener('click', () => {
+      this.cb.onTogglePauseBuilding?.();
+      if (this.buildingInfoTarget?.building) {
+        this.openBuildingInfoModal(this.buildingInfoTarget, this._lastContext);
+      }
+    });
+    el('btn-binfo-demolish')?.addEventListener('click', () => {
+      const b = this.buildingInfoTarget?.building || this._lastContext?.scene?.selectedStructure;
+      if (!b || !b.isPlayer) return;
+      if (this.demolishConfirmId !== b.id) {
+        this.demolishConfirmId = b.id;
+        this.openBuildingInfoModal({ building: b, source: 'map' }, this._lastContext);
+        return;
+      }
+      this.demolishConfirmId = null;
+      this.closeBuildingInfoModal();
+      this.cb.onDemolishBuilding?.(b);
+    });
+
+    // Secret Developer Testing Console
+    el('btn-dev-console-close')?.addEventListener('click', () => this.closeDevConsole());
+    el('dev-console-modal')?.addEventListener('click', (e) => {
+      if (e.target === el('dev-console-modal')) this.closeDevConsole();
+    });
+    el('dev-console-form')?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const inp = el('dev-console-input');
+      const cmd = inp?.value || '';
+      if (inp) inp.value = '';
+      this.executeDevCommand(cmd);
+    });
     el('btn-menu-save-now')?.addEventListener('click', () => {
       this.cb.onSaveNow?.();
       const toast = el('menu-save-toast');
@@ -754,9 +821,12 @@ export class GameUI {
         .join(' • ')}`;
 
       const st = sc.startingStats;
+      const fundsDisplay = scenarios.isEndlessNoLimit(sc)
+        ? i18n.t('hud.unlimited')
+        : i18n.formatMoney(st.funds);
       const meta = document.createElement('div');
       meta.className = 'confirm-meta';
-      meta.textContent = `${i18n.t('hud.funds')}: ${i18n.formatMoney(st.funds)} • ${i18n.t('hud.trust')}: ${i18n.formatPercent(st.trust)} • ${i18n.t('hud.ikhlas')}: ${i18n.formatPercent(st.ikhlas)} • ${i18n.t('hud.oldMuslims')}: ${i18n.formatNumber(st.oldMuslims)}`;
+      meta.textContent = `${i18n.t('hud.funds')}: ${fundsDisplay} • ${i18n.t('hud.trust')}: ${i18n.formatPercent(st.trust)} • ${i18n.t('hud.ikhlas')}: ${i18n.formatPercent(st.ikhlas)} • ${i18n.t('hud.oldMuslims')}: ${i18n.formatNumber(st.oldMuslims)}`;
 
       const btnRow = document.createElement('div');
       btnRow.className = 'modal-actions';
@@ -935,10 +1005,21 @@ export class GameUI {
     this._setHudText('hud-pop-rate', i18n.t('hud.ratePerDay', { val: i18n.formatCompactNumber(dp, { showSign: true }) }));
     this._toggleHudClass('hud-pop-rate', 'is-neg', dp < 0);
 
-    this._setHudText('hud-funds', i18n.formatMoney(simState.funds));
-    const net = Math.round(rates.dailyNetFunds || 0);
-    this._setHudText('hud-funds-net', i18n.t('hud.netPerDay', { net: i18n.formatCompactMoney(net, { showSign: true }) }));
-    this._toggleHudClass('hud-funds-net', 'is-neg', net < 0);
+    const isUnlimitedFunds = Boolean(
+      simState.unlimitedFunds || scenarios.isEndlessNoLimit(currentScenario)
+    );
+    if (isUnlimitedFunds) {
+      this._setHudText('hud-funds', i18n.t('hud.unlimited'));
+      this._setHudText('hud-funds-net', '');
+      this._toggleHudClass('hud-funds-net', 'is-neg', false);
+      this._toggleHudClass('hud-funds-net', 'hidden', true);
+    } else {
+      this._setHudText('hud-funds', i18n.formatMoney(simState.funds));
+      const net = Math.round(rates.dailyNetFunds || 0);
+      this._setHudText('hud-funds-net', i18n.t('hud.netPerDay', { net: i18n.formatCompactMoney(net, { showSign: true }) }));
+      this._toggleHudClass('hud-funds-net', 'is-neg', net < 0);
+      this._toggleHudClass('hud-funds-net', 'hidden', false);
+    }
 
     this._setHudText('hud-old', i18n.formatNumber(simState.oldMuslims));
     const dOld = Math.round((rates.dailyOldMuslims || 0) * 10) / 10;
@@ -1212,6 +1293,7 @@ export class GameUI {
       });
 
       const isUnlocked =
+        scenarios.isDevUnlockActive() ||
         (def.id === 'grand_masjid' && simState.ikhlas100Unlocked) ||
         (simState.unlockedBuildingIds instanceof Set
           ? simState.unlockedBuildingIds.has(def.id)
@@ -1220,10 +1302,36 @@ export class GameUI {
       const req = scenarios.getUnlockRequirementForBuilding(currentScenario, def.id);
       const reqXp = req ? req.popularity : def.unlockPopularity || 0;
 
-      const card = document.createElement('button');
-      card.type = 'button';
+      const card = document.createElement('div');
+      card.setAttribute('role', 'button');
+      card.setAttribute('tabindex', '0');
       card.setAttribute('data-building-id', def.id);
       card.className = `building-card ${selectedCatalogId === def.id ? 'is-selected' : ''} ${!isUnlocked ? 'is-locked' : ''}`;
+
+      const bName = i18n.t(`buildings.${def.id}.name`);
+      const bDesc = i18n.t(`buildings.${def.id}.desc`);
+      const fpText = i18n.t(`boot.footprint.${def.size}x${def.size}`);
+      const flowSummary =
+        def.dailyWaqfIncome > 0
+          ? i18n.t('sandbox.waqfIncomeShort', { income: i18n.formatMoney(def.dailyWaqfIncome) })
+          : i18n.t('hud.upkeepShort', { cost: i18n.formatMoney(def.dailyUpkeep) });
+      card.title = `${bName} (${fpText}) — ${bDesc} • ${i18n.formatMoney(cost)} (${flowSummary})`;
+
+      // Circular 24x24 `ⓘ` Building Info button on top-right corner
+      const infoBtn = document.createElement('button');
+      infoBtn.type = 'button';
+      infoBtn.className = 'card-info-btn';
+      infoBtn.textContent = 'ⓘ';
+      const infoLabel = `${i18n.t('binfo.infoBtnLabel')}: ${bName}`;
+      infoBtn.setAttribute('aria-label', infoLabel);
+      infoBtn.title = `${bName} — ${bDesc}`;
+      infoBtn.addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+      });
+      infoBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.openBuildingInfoModal({ def, building: null, source: 'catalog' }, this._lastContext);
+      });
 
       // Live pixel thumbnail canvas
       const thumbWrap = document.createElement('div');
@@ -1243,7 +1351,7 @@ export class GameUI {
 
       const fp = document.createElement('span');
       fp.className = 'card-fp';
-      fp.textContent = i18n.t(`boot.footprint.${def.size}x${def.size}`);
+      fp.textContent = fpText;
 
       const daysBadge = document.createElement('span');
       daysBadge.className = 'card-days';
@@ -1277,7 +1385,11 @@ export class GameUI {
 
       const name = document.createElement('div');
       name.className = 'card-name';
-      name.textContent = i18n.t(`buildings.${def.id}.name`);
+      name.textContent = bName;
+
+      const desc = document.createElement('div');
+      desc.className = 'card-desc';
+      desc.textContent = bDesc;
 
       const costRow = document.createElement('div');
       costRow.className = 'card-cost-row';
@@ -1300,16 +1412,20 @@ export class GameUI {
 
         const flowEl = document.createElement('span');
         flowEl.className = `card-flow ${def.dailyWaqfIncome > 0 ? 'is-waqf' : ''}`;
-        flowEl.textContent =
-          def.dailyWaqfIncome > 0
-            ? i18n.t('sandbox.waqfIncomeShort', { income: i18n.formatMoney(def.dailyWaqfIncome) })
-            : i18n.t('hud.upkeepShort', { cost: i18n.formatMoney(def.dailyUpkeep) });
+        flowEl.textContent = flowSummary;
         costRow.appendChild(flowEl);
       }
 
-      card.append(thumbWrap, name, costRow);
+      card.append(infoBtn, thumbWrap, name, desc, costRow);
       card.addEventListener('click', () => {
         this.cb.onSelectCatalog?.(def.id);
+      });
+      card.addEventListener('keydown', (e) => {
+        if (e.target === infoBtn) return;
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          this.cb.onSelectCatalog?.(def.id);
+        }
       });
 
       wrap.appendChild(card);
@@ -1492,7 +1608,11 @@ export class GameUI {
     }
 
     const cost = placement.computeEventUpfrontCost(def, durationDays);
-    const funds = this._lastContext?.simState?.funds ?? Infinity;
+    const isUnlimitedFunds = Boolean(
+      this._lastContext?.simState?.unlimitedFunds ||
+        scenarios.isEndlessNoLimit(this._lastContext?.currentScenario)
+    );
+    const funds = isUnlimitedFunds ? Infinity : (this._lastContext?.simState?.funds ?? Infinity);
     const canAfford = funds >= cost && !this._lastContext?.bankState?.frozen;
     const totalEl = el('event-total-cost');
     if (totalEl) {
@@ -1514,6 +1634,525 @@ export class GameUI {
   closeInspectSheet() {
     this.demolishConfirmId = null;
     el('inspect-sheet')?.classList.add('hidden');
+  }
+
+  closeBuildingInfoModal() {
+    this.demolishConfirmId = null;
+    this.buildingInfoTarget = null;
+    el('building-info-modal')?.classList.add('hidden');
+  }
+
+  openBuildingInfoModal({ def = null, building = null, source = 'catalog' } = {}, ctx = null) {
+    if (ctx) this._lastContext = ctx;
+    const modal = el('building-info-modal');
+    if (!modal) return;
+
+    const resolvedDef =
+      def || (building ? placement.getBuildingDef(building.defId || building.spriteKey) : null);
+    if (!resolvedDef) return;
+
+    this.buildingInfoTarget = {
+      def: resolvedDef,
+      building: building && building.isPlayer ? building : null,
+      source: building && building.isPlayer ? 'map' : source,
+    };
+
+    const activeCtx = this._lastContext || {};
+    const { scene, simState, bankState, currentScenario } = activeCtx;
+    const isMapInspect = this.buildingInfoTarget.source === 'map' && Boolean(this.buildingInfoTarget.building);
+    const b = this.buildingInfoTarget.building;
+
+    drawBuildingThumbnail(el('binfo-thumb'), resolvedDef.spriteKey);
+    const nameEl = el('binfo-name');
+    if (nameEl) nameEl.textContent = i18n.t(`buildings.${resolvedDef.id}.name`);
+    const catPill = el('binfo-cat-pill');
+    if (catPill) catPill.textContent = i18n.t(`category.${resolvedDef.category}`);
+    const fpPill = el('binfo-fp-pill');
+    if (fpPill) fpPill.textContent = i18n.t(`boot.footprint.${resolvedDef.size}x${resolvedDef.size}`);
+    const descEl = el('binfo-desc');
+    if (descEl) descEl.textContent = i18n.t(`buildings.${resolvedDef.id}.desc`);
+
+    // Compute effective stats (live synergies & upgrades if placed on map; base catalog stats otherwise)
+    let eff = null;
+    let printRed = 0;
+    let printBonus = 0;
+    const activeBakeries = [];
+    if (isMapInspect && scene) {
+      for (const pb of (scene.structures || []).filter((s) => s.isPlayer)) {
+        if (pb.isConstructing || pb.isPaused) continue;
+        const bDef = placement.getBuildingDef(pb.defId || pb.spriteKey);
+        if (!bDef) continue;
+        if (bDef.id === 'print_room') {
+          printRed = Math.max(printRed, bDef.synergy?.citywideDawahUpkeepReduction ?? 0.25);
+          printBonus = Math.max(printBonus, bDef.synergy?.citywideDawahEffectivenessBonus ?? 0.35);
+        } else if (bDef.id === 'waqf_bakery') {
+          activeBakeries.push({ building: pb, radius: bDef.synergy?.radius ?? 4, reduction: 0.4 });
+        }
+      }
+      eff = simulation.computeEffectiveBuildingMetrics(b, resolvedDef, scene, {
+        printRoomUpkeepReduction: printRed,
+        printRoomDawahBonus: printBonus,
+        activeBakeries,
+      });
+    }
+
+    // Live placed status + District Zone bonus row
+    const liveRow = el('binfo-live-row');
+    const statusPill = el('binfo-status-pill');
+    const distLine = el('binfo-district-line');
+    const activeZoneBonuses = [];
+    if (isMapInspect && liveRow && statusPill && distLine) {
+      liveRow.classList.remove('hidden');
+      const daysLeft = b.constructionDaysLeft ?? b.constructionDaysRemaining ?? 0;
+      if (b.isConstructing || daysLeft > 0) {
+        const daysDisplay = daysLeft >= 1 ? Math.ceil(daysLeft) : Math.round(daysLeft * 10) / 10;
+        statusPill.textContent = i18n.t('binfo.statusConstructing', {
+          days: i18n.formatNumber(daysDisplay, { decimals: daysDisplay % 1 ? 1 : 0 }),
+        });
+        statusPill.className = 'pill pill-gold';
+      } else if (b.isPaused) {
+        statusPill.textContent = i18n.t('binfo.statusPaused');
+        statusPill.className = 'pill pill-err';
+      } else if (b.isTemporaryEvent) {
+        const remDays = Math.max(0, b.eventDaysRemaining || 0).toFixed(1);
+        statusPill.textContent = i18n.t('binfo.statusEvent', { days: remDays });
+        statusPill.className = 'pill pill-gold';
+      } else {
+        statusPill.textContent = i18n.t('binfo.statusActive');
+        statusPill.className = 'pill pill-ok';
+      }
+
+      const tile = scene?.tiles?.[b.gy]?.[b.gx];
+      const isNatureItem =
+        config.isNatureLandscapeEntity(resolvedDef) ||
+        config.isNatureLandscapeEntity(b);
+      const distKey = !isNatureItem && tile?.district ? tile.district : null;
+      distLine.textContent = '';
+      if (distKey) {
+        distLine.classList.remove('hidden');
+        const dTrust = simState?.districtTrust?.[distKey] ?? simState?.cityTrust ?? 0;
+        const distTxt = i18n.t('inspect.districtTrust', {
+          district: i18n.t(`district.${distKey}.name`),
+          trust: i18n.formatPercent(dTrust),
+        });
+        if (typeof document !== 'undefined' && typeof document.createElement === 'function') {
+          distLine.append(createDistrictSwatch(distKey), document.createTextNode(distTxt));
+        } else {
+          distLine.textContent = distTxt;
+        }
+
+        if (distKey === 'university_quarter' && resolvedDef.synergy?.universityCuriosityBonus) {
+          activeZoneBonuses.push(i18n.t('binfo.zoneBonusCampus'));
+        }
+        if (distKey === 'quiet_suburbs') {
+          const nRad = placement.getEffectiveNoiseRadius(resolvedDef, b.speakerVolume || 'balanced');
+          activeZoneBonuses.push(i18n.t(nRad <= 0 ? 'binfo.zoneBonusSuburbQuiet' : 'binfo.zoneWarnSuburbNoise'));
+        }
+      } else {
+        distLine.classList.add('hidden');
+      }
+      const activeWeather = simState?.activeSeasonalEvent?.type;
+      if (
+        (activeWeather === 'heatwave' && (resolvedDef.id === 'water_station' || resolvedDef.id === 'medical_outpost')) ||
+        (activeWeather === 'monsoon_winter' && (resolvedDef.id === 'relief_depot' || resolvedDef.id === 'food_tent'))
+      ) {
+        activeZoneBonuses.push(i18n.t('binfo.zoneBonusWeather'));
+      }
+      if ((resolvedDef.id === 'food_tent' || resolvedDef.id === 'iftar_pavilion') && eff && eff.upkeep < (b.dailyCost || resolvedDef.dailyUpkeep)) {
+        activeZoneBonuses.push(i18n.t('inspect.synergyBakery'));
+      }
+      if ((resolvedDef.id === 'dawah_stall' || resolvedDef.id === 'inquiry_desk' || resolvedDef.id === 'library_annex') && printRed > 0) {
+        activeZoneBonuses.push(i18n.t('inspect.synergyPrint'));
+      }
+    } else if (liveRow) {
+      liveRow.classList.add('hidden');
+    }
+
+    // Core 3-tile grid: Cost, Build Duration, Daily Waqf Surplus / Maintenance
+    const coreGrid = el('binfo-core-grid');
+    if (coreGrid) {
+      coreGrid.innerHTML = '';
+      const { cost, fullCost, isIkhlasDiscounted } = placement.getEffectiveBuildCost(resolvedDef, {
+        ikhlas100Unlocked: Boolean(simState?.ikhlas100Unlocked),
+      });
+      const buildDays = placement.getBuildingConstructionDays(resolvedDef);
+      const effWaqf = eff ? Math.round(eff.waqfIncome) : (resolvedDef.dailyWaqfIncome || 0);
+      const effUpkeep = eff ? Math.round(eff.upkeep) : (resolvedDef.dailyUpkeep || 0);
+      const netWaqf = effWaqf - effUpkeep;
+
+      const makeStatTile = (lbl, valText, cls = '') => {
+        const box = document.createElement('div');
+        box.className = 'binfo-stat-tile';
+        const l = document.createElement('span');
+        l.className = 'binfo-stat-lbl';
+        l.textContent = lbl;
+        const v = document.createElement('span');
+        v.className = `binfo-stat-val ${cls}`.trim();
+        v.textContent = valText;
+        box.append(l, v);
+        return box;
+      };
+
+      const displayCost = isMapInspect && b.upfrontPaid > 0
+        ? i18n.formatMoney(b.upfrontPaid)
+        : isIkhlasDiscounted && fullCost
+          ? `${i18n.formatMoney(cost)} (${i18n.t('sandbox.ikhlasDiscountBadge')})`
+          : i18n.formatMoney(cost);
+      coreGrid.appendChild(makeStatTile(i18n.t('binfo.costLabel'), displayCost));
+      coreGrid.appendChild(
+        makeStatTile(
+          i18n.t('binfo.durationLabel'),
+          i18n.t('binfo.durationVal', { days: i18n.formatNumber(buildDays) })
+        )
+      );
+      if (effWaqf > 0) {
+        coreGrid.appendChild(
+          makeStatTile(
+            i18n.t('binfo.dailyWaqfLabel'),
+            `${i18n.formatMoney(netWaqf, { showSign: true })}/${i18n.getLanguage() === 'bn' ? 'দিন' : 'd'}`,
+            'is-waqf'
+          )
+        );
+      } else {
+        coreGrid.appendChild(
+          makeStatTile(
+            i18n.t('binfo.dailyMaintLabel'),
+            `-${i18n.formatMoney(effUpkeep)}/${i18n.getLanguage() === 'bn' ? 'দিন' : 'd'}`,
+            'is-upkeep'
+          )
+        );
+      }
+    }
+
+    // Structured Effect Badges
+    const effectsGrid = el('binfo-effects-grid');
+    if (effectsGrid) {
+      effectsGrid.innerHTML = '';
+      const addBadge = (text, special = false) => {
+        const badge = document.createElement('span');
+        badge.className = `binfo-effect-badge ${special ? 'is-special' : ''}`.trim();
+        badge.textContent = text;
+        effectsGrid.appendChild(badge);
+      };
+
+      const popVal = Math.round(eff ? eff.popularityPerDay : (resolvedDef.popularityPerDay || 0));
+      const trustVal = eff ? eff.trustDeltaPerDay : (resolvedDef.trustDeltaPerDay || 0);
+      const ikhlasVal = eff ? (eff.ikhlasImpact ?? resolvedDef.ikhlasImpact ?? 0) : (resolvedDef.ikhlasImpact || 0);
+      const oldCap = eff ? eff.oldMuslimCapacity : (resolvedDef.oldMuslimCapacity || 0);
+      const newCap = eff ? eff.newMuslimSupportCapacity : (resolvedDef.newMuslimSupportCapacity || 0);
+
+      if (popVal > 0) addBadge(i18n.t('binfo.effPop', { val: i18n.formatNumber(popVal) }));
+      if (trustVal > 0) addBadge(i18n.t('binfo.effTrust', { val: i18n.formatNumber(trustVal, { decimals: 1 }) }));
+      if (ikhlasVal > 0) addBadge(i18n.t('binfo.effIkhlas', { val: i18n.formatNumber(ikhlasVal, { decimals: 1 }) }));
+      if (oldCap > 0) addBadge(i18n.t('binfo.effOld', { val: i18n.formatNumber(oldCap) }));
+      if (newCap > 0) addBadge(i18n.t('binfo.effNew', { val: i18n.formatNumber(newCap) }));
+      if (resolvedDef.dawahCapable) addBadge(i18n.t('binfo.effDawah'), true);
+      if (resolvedDef.minEffectiveTrust > 0) {
+        addBadge(i18n.t('binfo.effMinTrust', { val: i18n.formatNumber(resolvedDef.minEffectiveTrust) }), true);
+      }
+      if (resolvedDef.coverageRadius > 0) {
+        addBadge(i18n.t('binfo.effRadius', { tiles: i18n.formatNumber(resolvedDef.coverageRadius) }));
+      }
+      const effNoise = isMapInspect
+        ? placement.getEffectiveNoiseRadius(resolvedDef, b.speakerVolume || 'balanced')
+        : (resolvedDef.noiseRadius || 0);
+      if (effNoise > 0) {
+        addBadge(i18n.t('binfo.effNoise', { tiles: i18n.formatNumber(effNoise) }), true);
+      }
+      if (resolvedDef.canLeaseStorefront) {
+        addBadge(i18n.t('binfo.leaseOkBadge', { rent: i18n.formatMoney(resolvedDef.leaseExtraRent || 0) }));
+      } else if (!resolvedDef.allowedTileTypes?.includes('empty_land')) {
+        addBadge(i18n.t('binfo.waqfPlotOnlyBadge'), true);
+      }
+      if (resolvedDef.synergy?.jumuahBonus) {
+        addBadge(i18n.t('binfo.effJumuah', { mult: i18n.formatNumber(resolvedDef.synergy.jumuahBonus, { decimals: 1 }) }), true);
+      }
+      if (resolvedDef.synergy?.ramadanMultiplier) {
+        addBadge(i18n.t('binfo.effRamadan', { mult: i18n.formatNumber(resolvedDef.synergy.ramadanMultiplier, { decimals: 1 }) }), true);
+      }
+      if (resolvedDef.synergy?.universityCuriosityBonus) {
+        addBadge(i18n.t('binfo.effCampus'), true);
+      }
+      if (resolvedDef.id === 'print_room') addBadge(i18n.t('binfo.effPrintSyn'), true);
+      if (resolvedDef.id === 'waqf_bakery') addBadge(i18n.t('binfo.effBakerySyn'), true);
+      if (resolvedDef.id === 'grand_masjid') {
+        addBadge(i18n.t('binfo.effIkhlas75', { cost: i18n.formatMoney(resolvedDef.ikhlasDiscountCost || 6250) }), true);
+      }
+      if (resolvedDef.isTemporaryEvent && Array.isArray(resolvedDef.durationOptions)) {
+        addBadge(
+          i18n.t('binfo.effTempEvent', {
+            opts: resolvedDef.durationOptions.map((d) => i18n.formatNumber(d)).join('/'),
+          }),
+          true
+        );
+      }
+      for (const zb of activeZoneBonuses) {
+        addBadge(zb, true);
+      }
+    }
+
+    // Guided Mode "Role & Strategy" (`ভূমিকা ও কৌশল`) Helper Box
+    const stratBox = el('binfo-strategy-box');
+    const stratBody = el('binfo-strategy-body');
+    const isGuidedOrTutorial =
+      Boolean(currentScenario?.isTutorial) ||
+      (simState?.difficulty || activeCtx.difficulty || config.DEFAULT_DIFFICULTY) ===
+        config.DIFFICULTY_MODES.GUIDED;
+    if (stratBox && stratBody) {
+      if (isGuidedOrTutorial) {
+        stratBody.textContent = i18n.t(`buildings.${resolvedDef.id}.strategy`);
+        stratBox.classList.remove('hidden');
+      } else {
+        stratBox.classList.add('hidden');
+      }
+    }
+
+    // Map Placed Controls vs Catalog "Select to Build" Footer
+    const placedControls = el('binfo-placed-controls');
+    const catalogFooter = el('binfo-catalog-footer');
+    if (isMapInspect && placedControls) {
+      placedControls.classList.remove('hidden');
+      catalogFooter?.classList.add('hidden');
+
+      const volSection = el('binfo-volume-section');
+      const volRow = el('binfo-volume-options');
+      if (resolvedDef.id === 'mahfil_stage' && volSection && volRow) {
+        volSection.classList.remove('hidden');
+        volRow.innerHTML = '';
+        for (const v of resolvedDef.speakerVolumeOptions || ['low', 'balanced', 'loud']) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = `pixel-btn ${(b.speakerVolume || 'balanced') === v ? 'is-active' : ''}`;
+          btn.textContent = i18n.t(`inspect.volShort.${v}`);
+          btn.addEventListener('click', () => {
+            this.cb.onSetSpeakerVolume?.(b, v);
+            this.openBuildingInfoModal({ building: b, source: 'map' }, this._lastContext);
+          });
+          volRow.appendChild(btn);
+        }
+      } else {
+        volSection?.classList.add('hidden');
+      }
+
+      const rotBtn = el('btn-binfo-rotate');
+      if (rotBtn) {
+        rotBtn.textContent = `↻ ${i18n.t('inspect.facing', {
+          dir: i18n.t(`inspect.facing.${b.facing || 'sw'}`),
+        })}`;
+      }
+      const pauseBtn = el('btn-binfo-pause');
+      if (pauseBtn) {
+        pauseBtn.textContent = i18n.t(b.isPaused ? 'inspect.resume' : 'inspect.pause');
+      }
+      const demBtn = el('btn-binfo-demolish');
+      if (demBtn) {
+        const isLease = b.placementMode === placement.PLACEMENT_MODES.LEASE_STOREFRONT;
+        const salvage = placement.computeDemolishSalvage(b);
+        if (this.demolishConfirmId === b.id) {
+          demBtn.textContent = i18n.t('inspect.confirmAction');
+        } else if (isLease) {
+          demBtn.textContent = i18n.t('inspect.endLease');
+        } else if (salvage > 0) {
+          demBtn.textContent = i18n.t('inspect.demolishWithSalvage', { salvage: i18n.formatMoney(salvage) });
+        } else {
+          demBtn.textContent = i18n.t('inspect.demolish');
+        }
+      }
+
+      const upgWrap = el('binfo-upgrades-list');
+      if (upgWrap) {
+        upgWrap.innerHTML = '';
+        const purchased = new Set(b.upgradesPurchased || []);
+        const frozen = Boolean(bankState?.frozen);
+        const isUnlimitedFunds = Boolean(
+          simState?.unlimitedFunds || scenarios.isEndlessNoLimit(currentScenario)
+        );
+        const effFunds = isUnlimitedFunds ? Infinity : (simState?.funds || 0);
+        for (const upg of resolvedDef.upgrades || []) {
+          const isBought = purchased.has(upg.id);
+          const card = document.createElement('div');
+          card.className = `upgrade-row ${isBought ? 'is-bought' : ''}`;
+
+          const info = document.createElement('div');
+          info.className = 'upgrade-info';
+          const uName = document.createElement('div');
+          uName.className = 'upgrade-name';
+          uName.textContent = i18n.t(`buildings.${resolvedDef.id}.${upg.i18nSlot}.name`);
+          const uDesc = document.createElement('div');
+          uDesc.className = 'upgrade-desc';
+          uDesc.textContent = i18n.t(`buildings.${resolvedDef.id}.${upg.i18nSlot}.desc`);
+          info.append(uName, uDesc);
+
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = `pixel-btn ${isBought ? 'is-active' : 'pixel-btn-gold'}`;
+          btn.disabled = isBought || frozen || effFunds < upg.cost;
+          btn.textContent = isBought
+            ? `${i18n.t('inspect.upgradePurchased')} ✓`
+            : i18n.t('inspect.upgradeBuy', { cost: i18n.formatMoney(upg.cost) });
+          btn.addEventListener('click', () => {
+            this.cb.onPurchaseUpgrade?.(b, upg.id);
+            this.openBuildingInfoModal({ building: b, source: 'map' }, this._lastContext);
+          });
+
+          card.append(info, btn);
+          upgWrap.appendChild(card);
+        }
+      }
+    } else {
+      placedControls?.classList.add('hidden');
+      if (catalogFooter) {
+        catalogFooter.classList.remove('hidden');
+        const { cost } = placement.getEffectiveBuildCost(resolvedDef, {
+          ikhlas100Unlocked: Boolean(simState?.ikhlas100Unlocked),
+        });
+        const isUnlocked =
+          scenarios.isDevUnlockActive() ||
+          (resolvedDef.id === 'grand_masjid' && Boolean(simState?.ikhlas100Unlocked)) ||
+          (simState?.unlockedBuildingIds instanceof Set
+            ? simState.unlockedBuildingIds.has(resolvedDef.id)
+            : (simState?.popularity || 0) >= (resolvedDef.unlockPopularity || 0));
+        const req = scenarios.getUnlockRequirementForBuilding(currentScenario, resolvedDef.id);
+        const reqPop = req ? req.popularity : resolvedDef.unlockPopularity || 0;
+        const isUnlimitedFunds = Boolean(
+          simState?.unlimitedFunds || scenarios.isEndlessNoLimit(currentScenario)
+        );
+        const funds = isUnlimitedFunds ? Infinity : (simState?.funds ?? 0);
+        const frozen = Boolean(bankState?.frozen);
+
+        const reqEl = el('binfo-build-req');
+        const selBtn = el('btn-binfo-select-build');
+        if (reqEl && selBtn) {
+          selBtn.textContent = i18n.t('binfo.selectToBuild');
+          if (!isUnlocked) {
+            reqEl.textContent = i18n.t('place.err.locked', { xp: i18n.formatNumber(reqPop) });
+            reqEl.className = 'binfo-build-req is-warn';
+            selBtn.disabled = true;
+          } else if (frozen) {
+            reqEl.textContent = i18n.t('bank.frozenNote');
+            reqEl.className = 'binfo-build-req is-warn';
+            selBtn.disabled = true;
+          } else if (funds < cost) {
+            reqEl.textContent = i18n.t('place.err.insufficientFunds', { need: i18n.formatMoney(cost) });
+            reqEl.className = 'binfo-build-req is-warn';
+            selBtn.disabled = true;
+          } else {
+            reqEl.textContent = i18n.t('binfo.readyToBuild', { cost: i18n.formatMoney(cost) });
+            reqEl.className = 'binfo-build-req';
+            selBtn.disabled = false;
+          }
+        }
+      }
+    }
+
+    modal.classList.remove('hidden');
+  }
+
+  // -------------------------------------------------------------------------
+  // Secret Developer Testing Console (7-tap version badge within 4s)
+  // -------------------------------------------------------------------------
+
+  openDevConsole() {
+    const modal = el('dev-console-modal');
+    const out = el('dev-console-output');
+    if (!modal) return;
+    if (out && !out.textContent) {
+      out.textContent = `Dawah v${config.GAME_VERSION} Dev Console\nType /help for available testing commands.`;
+    }
+    modal.classList.remove('hidden');
+    el('dev-console-input')?.focus?.();
+  }
+
+  closeDevConsole() {
+    el('dev-console-modal')?.classList.add('hidden');
+  }
+
+  _appendDevOutput(line) {
+    const out = el('dev-console-output');
+    if (!out) return;
+    out.textContent = out.textContent ? `${out.textContent}\n${line}` : line;
+    out.scrollTop = out.scrollHeight;
+  }
+
+  executeDevCommand(rawCmd) {
+    const trimmed = String(rawCmd || '').trim();
+    if (!trimmed) return { ok: false, action: 'empty' };
+    this._appendDevOutput(`> ${trimmed}`);
+
+    const parts = trimmed.split(/\s+/);
+    const cmd = parts[0].toLowerCase();
+    const arg = parts[1] || '';
+
+    if (cmd === '/unlock') {
+      if (arg === 'dawah26') {
+        scenarios.setDevUnlockActive(true);
+        this.cb.onDevUnlockChange?.(true);
+        this.refreshAllVisible(this._lastContext);
+        const msg = '[OK] Dev unlock ENABLED: All 13 campaign scenarios, Endless Khidmah, and all 20 building tiers unlocked.';
+        this._appendDevOutput(msg);
+        return { ok: true, action: 'unlocked', message: msg };
+      }
+      const err = '[ERR] Invalid passcode. Usage: /unlock <pass>';
+      this._appendDevOutput(err);
+      return { ok: false, action: 'bad_pass', message: err };
+    }
+
+    if (cmd === '/no-limit') {
+      if (arg === 'dawah26') {
+        scenarios.setNoLimitActive(true);
+        this.cb.onDevUnlockChange?.(true);
+        this.refreshAllVisible(this._lastContext);
+        const msg = '[OK] No-Limit mode ENABLED: All scenarios & building tiers unlocked, and Endless Khidmah set to Unlimited (অসীম) funds.';
+        this._appendDevOutput(msg);
+        return { ok: true, action: 'no_limit', message: msg };
+      }
+      const err = '[ERR] Invalid passcode. Usage: /no-limit <pass>';
+      this._appendDevOutput(err);
+      return { ok: false, action: 'bad_pass', message: err };
+    }
+
+    if (cmd === '/lock') {
+      scenarios.setDevUnlockActive(false);
+      this.cb.onDevUnlockChange?.(false);
+      this.refreshAllVisible(this._lastContext);
+      const msg = '[OK] Dev unlock & No-Limit DISABLED: Restored normal saved progression.';
+      this._appendDevOutput(msg);
+      return { ok: true, action: 'locked', message: msg };
+    }
+
+    if (cmd === '/status') {
+      const prog = this._lastContext?.progression;
+      const resMode = this._lastContext?.resolutionMode || assets.getActiveResolutionMode() || 'hd';
+      const doneCount = Array.isArray(prog?.completedScenarios) ? prog.completedScenarios.length : 0;
+      const msg =
+        `Version: v${config.GAME_VERSION} | Resolution: ${String(resMode).toUpperCase()}\n` +
+        `DevUnlock: ${scenarios.isDevUnlockActive() ? 'ACTIVE' : 'OFF'} | NoLimit: ${scenarios.isNoLimitActive() ? 'ACTIVE' : 'OFF'} | Saved Campaign: ${doneCount}/${scenarios.CAMPAIGN_SCENARIO_IDS.length} | Endless: ${scenarios.isEndlessUnlocked(prog) ? 'UNLOCKED' : 'LOCKED'}`;
+      this._appendDevOutput(msg);
+      return { ok: true, action: 'status', message: msg };
+    }
+
+    if (cmd === '/clear') {
+      const out = el('dev-console-output');
+      if (out) out.textContent = '';
+      return { ok: true, action: 'clear', message: '' };
+    }
+
+    if (cmd === '/help') {
+      const msg =
+        'Available commands:\n' +
+        '  /unlock <pass>   — Unlock all scenarios, Endless & building tiers\n' +
+        '  /no-limit <pass> — Unlock all scenarios + Unlimited (অসীম) funds in Endless Khidmah\n' +
+        '  /lock            — Disable dev unlock / no-limit & restore saved progression\n' +
+        '  /status          — Print version, unlock state & resolution tier\n' +
+        '  /clear           — Clear console log\n' +
+        '  /help            — List available commands';
+      this._appendDevOutput(msg);
+      return { ok: true, action: 'help', message: msg };
+    }
+
+    const unknown = `[ERR] Unknown command "${cmd}". Type /help for commands.`;
+    this._appendDevOutput(unknown);
+    return { ok: false, action: 'unknown', message: unknown };
   }
 
   setBannerMessage(text, { autoDismissMs = 0 } = {}) {
@@ -1542,11 +2181,17 @@ export class GameUI {
   renderCityTileBanner(tile) {
     if (!tile) return;
 
-    const distName = i18n.t(`district.${tile.district}.name`);
+    const hasDistrict = Boolean(
+      tile.district && config.DISTRICT_TYPES.includes(tile.district)
+    );
+    const distName = hasDistrict ? i18n.t(`district.${tile.district}.name`) : '';
     const occ = tile.occupiedBy;
     let msg = '';
     if (occ && !occ.isPlayer) {
       const baseName = i18n.t(`buildings.${occ.spriteKey}.name`);
+      const descKey = `buildings.${occ.spriteKey}.desc`;
+      const rawDesc = i18n.t(descKey);
+      const shortDesc = rawDesc && rawDesc !== descKey ? ` — ${rawDesc}` : '';
       const name = occ.leasable
         ? i18n.t('inspect.leasablePrefix', { name: baseName })
         : baseName;
@@ -1558,12 +2203,18 @@ export class GameUI {
             ? ` • ${i18n.t('inspect.leasableHint')}`
             : occ.spriteKey === 'vacant_lot'
               ? ` • ${i18n.t('inspect.vacantLotHint')}`
-              : '';
-      msg = `${name} — ${distName}${extra}`;
+              : shortDesc;
+      const showDistrictTag = hasDistrict && !config.isNatureLandscapeEntity(occ);
+      msg = showDistrictTag ? `${name} (${distName})${extra}` : `${name}${extra}`;
     } else if (tile.slotType === 'city_dev_lot') {
-      msg = `${i18n.t('terrain.city_dev_lot')} — ${distName} • ${i18n.t('inspect.cityDevLotHint')}`;
+      msg = hasDistrict
+        ? `${i18n.t('terrain.city_dev_lot')} — ${distName} • ${i18n.t('inspect.cityDevLotHint')}`
+        : `${i18n.t('terrain.city_dev_lot')} • ${i18n.t('inspect.cityDevLotHint')}`;
     } else {
-      msg = `${i18n.t(`terrain.${tile.terrain}`)} — ${distName}`;
+      const showTerrainDistrict = hasDistrict && !config.isRawNaturalTerrainTile(tile);
+      msg = showTerrainDistrict
+        ? `${i18n.t(`terrain.${tile.terrain}`)} — ${distName}`
+        : i18n.t(`terrain.${tile.terrain}`);
     }
     this.setBannerMessage(msg);
   }
@@ -1590,19 +2241,27 @@ export class GameUI {
     el('inspect-name').textContent = i18n.t(`buildings.${def.id}.name`);
 
     const tile = scene?.tiles?.[building.gy]?.[building.gx];
-    const distKey = tile?.district || 'commercial_hub';
-    const dTrust = simState?.districtTrust?.[distKey] ?? simState?.cityTrust ?? 0;
+    const isNatureItem =
+      config.isNatureLandscapeEntity(def) ||
+      config.isNatureLandscapeEntity(building);
+    const distKey = !isNatureItem && tile?.district ? tile.district : null;
     const distEl = el('inspect-district');
     if (distEl) {
       distEl.textContent = '';
-      const txt = i18n.t('inspect.districtTrust', {
-        district: i18n.t(`district.${distKey}.name`),
-        trust: i18n.formatPercent(dTrust),
-      });
-      if (typeof document !== 'undefined' && typeof document.createElement === 'function') {
-        distEl.append(createDistrictSwatch(distKey), document.createTextNode(txt));
+      if (distKey) {
+        distEl.classList.remove('hidden');
+        const dTrust = simState?.districtTrust?.[distKey] ?? simState?.cityTrust ?? 0;
+        const txt = i18n.t('inspect.districtTrust', {
+          district: i18n.t(`district.${distKey}.name`),
+          trust: i18n.formatPercent(dTrust),
+        });
+        if (typeof document !== 'undefined' && typeof document.createElement === 'function') {
+          distEl.append(createDistrictSwatch(distKey), document.createTextNode(txt));
+        } else {
+          distEl.textContent = txt;
+        }
       } else {
-        distEl.textContent = txt;
+        distEl.classList.add('hidden');
       }
     }
 
@@ -1742,6 +2401,10 @@ export class GameUI {
     upgWrap.innerHTML = '';
     const purchased = new Set(building.upgradesPurchased || []);
     const frozen = Boolean(bankState?.frozen);
+    const isUnlimitedFunds = Boolean(
+      simState?.unlimitedFunds || scenarios.isEndlessNoLimit(this._lastContext?.currentScenario)
+    );
+    const effFunds = isUnlimitedFunds ? Infinity : (simState?.funds || 0);
 
     for (const upg of def.upgrades || []) {
       const isBought = purchased.has(upg.id);
@@ -1761,7 +2424,7 @@ export class GameUI {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = `pixel-btn ${isBought ? 'is-active' : 'pixel-btn-gold'}`;
-      btn.disabled = isBought || frozen || (simState?.funds || 0) < upg.cost;
+      btn.disabled = isBought || frozen || effFunds < upg.cost;
       btn.textContent = isBought
         ? `${i18n.t('inspect.upgradePurchased')} ✓`
         : i18n.t('inspect.upgradeBuy', { cost: i18n.formatMoney(upg.cost) });
@@ -2174,6 +2837,8 @@ export class GameUI {
       'custom-hub-modal',
       'import-scenario-modal',
       'export-scenario-modal',
+      'building-info-modal',
+      'dev-console-modal',
     ]) {
       el(id)?.classList.add('hidden');
     }
@@ -2579,6 +3244,9 @@ export class GameUI {
     this.renderPlacementBar(this._lastContext.pendingPlacement, this._lastContext);
     if (!el('inspect-sheet')?.classList.contains('hidden')) {
       this.renderInspectSheet(this._lastContext.scene?.selectedStructure, this._lastContext);
+    }
+    if (!el('building-info-modal')?.classList.contains('hidden') && this.buildingInfoTarget) {
+      this.openBuildingInfoModal(this.buildingInfoTarget, this._lastContext);
     }
     if (!el('bank-modal')?.classList.contains('hidden')) {
       this.renderBankModal();

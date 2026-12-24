@@ -10,6 +10,7 @@ import {
   DISTRICT_TYPES,
   FACING_DIRECTIONS,
   FRAME_INDEX,
+  isNatureLandscapeEntity,
   PLAYER_SPRITE_KEYS,
 } from './config.js';
 import { getSpriteAllowedSurfaces } from './assets.js';
@@ -31,7 +32,45 @@ export const CAMPAIGN_SCENARIO_IDS = Object.freeze([
   's8',
   's9',
   's10',
+  's11',
+  's12',
+  's13',
 ]);
+
+let sessionDevUnlockActive = false;
+let sessionNoLimitActive = false;
+
+export function isDevUnlockActive() {
+  return sessionDevUnlockActive;
+}
+
+export function setDevUnlockActive(active) {
+  sessionDevUnlockActive = Boolean(active);
+  if (!sessionDevUnlockActive) {
+    sessionNoLimitActive = false;
+  }
+  return sessionDevUnlockActive;
+}
+
+export function isNoLimitActive() {
+  return sessionNoLimitActive;
+}
+
+export function setNoLimitActive(active) {
+  sessionNoLimitActive = Boolean(active);
+  if (sessionNoLimitActive) {
+    sessionDevUnlockActive = true;
+  }
+  return sessionNoLimitActive;
+}
+
+export function isEndlessNoLimit(scenarioDef) {
+  if (!sessionNoLimitActive || !scenarioDef) return false;
+  return Boolean(
+    scenarioDef.id === 'endless' ||
+      (scenarioDef.isEndless && !scenarioDef.isCustom)
+  );
+}
 
 let scenariosList = [];
 const scenariosById = new Map();
@@ -95,8 +134,8 @@ export function getScenarioBrief(sc, lang = 'en', translateFn = null) {
 
 export function setScenariosData(data) {
   const list = Array.isArray(data) ? data : data?.scenarios;
-  if (!Array.isArray(list) || list.length < 12) {
-    throw new Error(`Invalid scenarios data: expected 12 scenarios, got ${list ? list.length : 0}`);
+  if (!Array.isArray(list) || list.length < 15) {
+    throw new Error(`Invalid scenarios data: expected 15 scenarios, got ${list ? list.length : 0}`);
   }
 
   scenariosById.clear();
@@ -141,7 +180,7 @@ export function setScenariosData(data) {
 }
 
 export async function loadScenariosData(url = './data/scenarios.json') {
-  if (scenariosList.length >= 12) {
+  if (scenariosList.length >= 15) {
     return scenariosList;
   }
   const res = await fetch(url, { cache: 'no-cache' });
@@ -170,9 +209,10 @@ export function getNextScenarioId(currentId) {
   return scenariosList[idx + 1].id;
 }
 
-export const FINAL_CAMPAIGN_SCENARIO_ID = 's10';
+export const FINAL_CAMPAIGN_SCENARIO_ID = 's13';
 
 export function isEndlessUnlocked(progression) {
+  if (sessionDevUnlockActive) return true;
   if (ALLOW_DEV_UNLOCK_ALL && progression?.devUnlockAll === true) return true;
   const done = Array.isArray(progression?.completedScenarios)
     ? progression.completedScenarios
@@ -190,6 +230,7 @@ export function getScenarioUnlockPrevNumber(scenarioId) {
 
 export function isScenarioUnlocked(scenarioId, progression) {
   if (customScenariosById.has(scenarioId)) return true;
+  if (sessionDevUnlockActive && scenariosById.has(scenarioId)) return true;
   if (scenarioId === 'endless') {
     return isEndlessUnlocked(progression);
   }
@@ -448,6 +489,51 @@ export function buildScenarioScene(scenarioId) {
     }
   }
 
+  // Keep District Zone tags strictly for civic/community/waqf/city buildings & buildable lots:
+  // omit district zones on open sea/canal water, nature/landscape items, and unbuilt outer nature border strips.
+  const hasNearbyUrbanFeature = (cx, cy) => {
+    for (let oy = -1; oy <= 1; oy++) {
+      for (let ox = -1; ox <= 1; ox++) {
+        if (!inBounds(cx + ox, cy + oy)) continue;
+        const nt = grid[cy + oy][cx + ox];
+        if (nt.terrain === 'road' || nt.terrain === 'plaza' || nt.terrain === 'sidewalk') {
+          return true;
+        }
+        if (nt.slotType === 'vacant_lot' || nt.slotType === 'city_dev_lot') {
+          return true;
+        }
+        if (nt.occupiedBy && !isNatureLandscapeEntity(nt.occupiedBy)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  };
+
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const tile = grid[y][x];
+      if (!tile.isBridge && (tile.terrain === 'sea' || tile.terrain === 'water')) {
+        tile.district = null;
+        continue;
+      }
+      if (tile.occupiedBy && isNatureLandscapeEntity(tile.occupiedBy)) {
+        tile.district = null;
+        continue;
+      }
+      if (
+        !sc.isCustom &&
+        tile.terrain === 'empty_land' &&
+        !tile.occupiedBy &&
+        !tile.slotType &&
+        (x <= 1 || y <= 1 || x >= size - 2 || y >= size - 2) &&
+        !hasNearbyUrbanFeature(x, y)
+      ) {
+        tile.district = null;
+      }
+    }
+  }
+
   return {
     scenarioId: sc.id,
     width: size,
@@ -502,7 +588,7 @@ export function applyScenarioInitialPlayerBuildings(scene, scenarioDef) {
  * Compute Set of unlocked building IDs for a scenario & current simulation state.
  */
 export function computeUnlockedBuildingIds(scenarioDef, simState) {
-  if (!scenarioDef) return new Set(PLAYER_SPRITE_KEYS);
+  if (!scenarioDef || sessionDevUnlockActive) return new Set(PLAYER_SPRITE_KEYS);
 
   const unlocked = new Set(scenarioDef.initialUnlockedBuildings || []);
   const pop = simState?.popularity ?? 0;
