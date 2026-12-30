@@ -10,15 +10,25 @@
 
 import {
   CITY_DEV_LOT_POOLS,
+  computeDeterministicInteriorVariant,
   CONSTRUCTION_DURATION_DAYS,
   DAWAH_MIN_TRUST,
   DEFAULT_CONSTRUCTION_DAYS_BY_ID,
+  DONATION_FATIGUE_COOLDOWN_DAYS,
+  DONATION_FATIGUE_DURATION_DAYS,
   FACING_DIRECTIONS,
   FRAME_INDEX,
   GRAND_MASJID_FULL_COST,
   GRAND_MASJID_IKHLAS_COST,
+  HADIYA_TIERS,
+  isPrayerSpaceId,
   LEASABLE_STOREFRONT_KEYS,
+  MASJID_NAME_MAX_LEN,
   PLAYER_SPRITE_KEYS,
+  RAMADAN_MONTH,
+  resolveInteriorVariantIndex,
+  SUGGESTED_MASJID_NAMES,
+  UPGRADE_FUNDING_MODES,
 } from './config.js';
 
 const LEASABLE_STOREFRONT_SET = new Set(LEASABLE_STOREFRONT_KEYS);
@@ -64,8 +74,8 @@ export function setBuildingsCatalog(data) {
     if (!def || !def.id || !allowedSet.has(def.spriteKey)) {
       throw new Error(`Invalid building catalog entry: ${def?.id} / ${def?.spriteKey}`);
     }
-    if (!Array.isArray(def.upgrades) || def.upgrades.length !== 2) {
-      throw new Error(`Building "${def.id}" must define exactly 2 upgrades`);
+    if (!Array.isArray(def.upgrades) || def.upgrades.length < 2) {
+      throw new Error(`Building "${def.id}" must define at least 2 upgrades`);
     }
     catalogById.set(def.id, def);
   }
@@ -514,6 +524,16 @@ export function placeBuilding(scene, def, gx, gy, options = {}) {
 
   const constructionDaysTotal = getBuildingConstructionDays(def);
   const id = options.id || `b_${def.id}_${nextInstanceSeq++}`;
+  const isPrayer = isPrayerSpaceId(def.id);
+  const interiorVariant = isPrayer
+    ? Number.isInteger(options.interiorVariant) && options.interiorVariant >= 0 && options.interiorVariant < 3
+      ? options.interiorVariant
+      : options.deterministicInterior
+        ? computeDeterministicInteriorVariant(gx, gy)
+        : Math.floor(Math.random() * 3)
+    : null;
+  const rawName = typeof options.customName === 'string' ? options.customName.trim().slice(0, MASJID_NAME_MAX_LEN) : '';
+
   const building = {
     id,
     defId: def.id,
@@ -537,6 +557,12 @@ export function placeBuilding(scene, def, gx, gy, options = {}) {
     frameIndex: constructionDaysTotal > 0 ? FRAME_INDEX.CONSTRUCTION : null,
     isPaused: false,
     upgradesPurchased: [],
+    activeUpgradeDrive: null,
+    interiorVariant,
+    customName: isPrayer && rawName ? rawName : null,
+    hadiyaTier: isPrayer ? HADIYA_TIERS.MODEST : null,
+    hadiyaArrears: 0,
+    unpaidHadiyaDays: 0,
     isTemporaryEvent: Boolean(def.isTemporaryEvent),
     eventDurationDays: durationDays,
     eventDaysRemaining: durationDays,
@@ -836,6 +862,15 @@ export function restorePlacedBuilding(scene, saved) {
   const restoredConstructing = Boolean(saved.isConstructing || restoredDaysLeft > 0);
   const restoredDaysTotal = saved.constructionDaysTotal ?? Math.max(defaultDays, restoredDaysLeft || defaultDays);
 
+  const isPrayer = isPrayerSpaceId(def.id);
+  const restoredInteriorVariant = isPrayer
+    ? resolveInteriorVariantIndex({ interiorVariant: saved.interiorVariant, gx, gy })
+    : null;
+  const restoredName =
+    isPrayer && typeof saved.customName === 'string' && saved.customName.trim()
+      ? saved.customName.trim().slice(0, MASJID_NAME_MAX_LEN)
+      : null;
+
   const building = {
     id: saved.id || `b_${def.id}_${nextInstanceSeq++}`,
     defId: def.id,
@@ -859,6 +894,16 @@ export function restorePlacedBuilding(scene, saved) {
     frameIndex: restoredConstructing ? FRAME_INDEX.CONSTRUCTION : null,
     isPaused: Boolean(saved.isPaused),
     upgradesPurchased: Array.isArray(saved.upgradesPurchased) ? [...saved.upgradesPurchased] : [],
+    activeUpgradeDrive: saved.activeUpgradeDrive ? { ...saved.activeUpgradeDrive } : null,
+    interiorVariant: restoredInteriorVariant,
+    customName: restoredName,
+    hadiyaTier: isPrayer
+      ? saved.hadiyaTier === HADIYA_TIERS.GENEROUS
+        ? HADIYA_TIERS.GENEROUS
+        : HADIYA_TIERS.MODEST
+      : null,
+    hadiyaArrears: isPrayer ? Math.max(0, Number(saved.hadiyaArrears) || 0) : 0,
+    unpaidHadiyaDays: isPrayer ? Math.max(0, Number(saved.unpaidHadiyaDays) || 0) : 0,
     isTemporaryEvent: Boolean(saved.isTemporaryEvent ?? def.isTemporaryEvent),
     eventDurationDays: saved.eventDurationDays ?? null,
     eventDaysRemaining: saved.eventDaysRemaining ?? null,
@@ -902,10 +947,107 @@ export function setSpeakerVolume(building, volume) {
   return building.speakerVolume;
 }
 
+export function isKhidmahUpgradeSplitEligible(def) {
+  if (!def) return false;
+  return def.category === 'masjids' || def.category === 'charity' || def.category === 'dawah';
+}
+
+export function setMasjidCustomName(building, rawName) {
+  if (!building || !isPrayerSpaceId(building.defId || building.spriteKey)) return null;
+  const cleaned = typeof rawName === 'string' ? rawName.trim().slice(0, MASJID_NAME_MAX_LEN) : '';
+  building.customName = cleaned || null;
+  return building.customName;
+}
+
+let suggestCursor = 0;
+
+export function suggestUnusedMasjidName(scene, lang = 'en', currentName = '') {
+  const used = new Set();
+  for (const s of scene?.structures || []) {
+    if (s.isPlayer && s.customName) {
+      used.add(s.customName.trim().toLowerCase());
+    }
+  }
+  const curLower = String(currentName || '').trim().toLowerCase();
+  const list = SUGGESTED_MASJID_NAMES;
+  const candidates = [];
+  for (let i = 0; i < list.length; i++) {
+    const entry = list[(suggestCursor + i) % list.length];
+    const label = lang === 'bn' ? entry.bn : entry.en;
+    const low = label.toLowerCase();
+    if (low === curLower) continue;
+    if (!used.has(low) && !used.has(entry.en.toLowerCase()) && !used.has(entry.bn.toLowerCase())) {
+      candidates.push(label);
+    }
+  }
+  suggestCursor = (suggestCursor + 1) % list.length;
+  if (candidates.length > 0) {
+    return candidates[0];
+  }
+  const fallback = list[suggestCursor % list.length];
+  return lang === 'bn' ? fallback.bn : fallback.en;
+}
+
+export function setMasjidHadiyaTier(building, tier) {
+  if (!building || !isPrayerSpaceId(building.defId || building.spriteKey)) return null;
+  building.hadiyaTier =
+    tier === HADIYA_TIERS.GENEROUS ? HADIYA_TIERS.GENEROUS : HADIYA_TIERS.MODEST;
+  return building.hadiyaTier;
+}
+
+function deductUpgradeCost(simState, amount, { allowAmanah = false, preferAmanah = false } = {}) {
+  const need = Math.round((Number(amount) || 0) * 100) / 100;
+  if (need <= 0 || simState.unlimitedFunds) {
+    return { ok: true, paidFromAmanah: 0, paidFromWaqf: 0 };
+  }
+  const availAmanah = allowAmanah ? Math.max(0, Math.round((simState.amanahPool || 0) * 100) / 100) : 0;
+  const availWaqf = Math.max(0, Math.round((simState.funds || 0) * 100) / 100);
+  if (availAmanah + availWaqf + 1e-6 < need) {
+    return { ok: false, needed: need };
+  }
+  let rem = need;
+  let paidFromAmanah = 0;
+  let paidFromWaqf = 0;
+  if (allowAmanah && preferAmanah && availAmanah > 0) {
+    paidFromAmanah = Math.round(Math.min(availAmanah, rem) * 100) / 100;
+    simState.amanahPool = Math.round(Math.max(0, (simState.amanahPool || 0) - paidFromAmanah) * 100) / 100;
+    rem = Math.round(Math.max(0, rem - paidFromAmanah) * 100) / 100;
+  }
+  if (rem > 0 && availWaqf > 0) {
+    paidFromWaqf = Math.round(Math.min(availWaqf, rem) * 100) / 100;
+    simState.funds = Math.round(((simState.funds || 0) - paidFromWaqf) * 100) / 100;
+    rem = Math.round(Math.max(0, rem - paidFromWaqf) * 100) / 100;
+  }
+  if (rem > 0 && allowAmanah && !preferAmanah && availAmanah > 0) {
+    const extra = Math.round(Math.min(availAmanah, rem) * 100) / 100;
+    paidFromAmanah = Math.round((paidFromAmanah + extra) * 100) / 100;
+    simState.amanahPool = Math.round(Math.max(0, (simState.amanahPool || 0) - extra) * 100) / 100;
+  }
+  if (typeof simState.minWaqfReached === 'number') {
+    simState.minWaqfReached = Math.min(simState.minWaqfReached, simState.funds);
+  }
+  return { ok: true, paidFromAmanah, paidFromWaqf };
+}
+
 /**
- * Purchase one of a building's 2 functional upgrades (no sprite change).
+ * Purchase or start a Community Sadaqah Drive for a building modular upgrade.
+ * Modes:
+ *  - 'waqf_100': Immediate installation (100% Waqf, or Amanah+Waqf if useAmanah=true on eligible Masjid/Khidmah)
+ *  - 'split_50_50': 50% upfront Waqf + 50% Post-Salah Notice & Upgrade Sadaqah Box drive
+ *  - 'drive_100': 0% upfront + 100% Community Sadaqah Drive
  */
-export function purchaseUpgrade(building, upgradeId, simState, { bankFrozen = false } = {}) {
+export function purchaseUpgrade(
+  building,
+  upgradeId,
+  simState,
+  {
+    bankFrozen = false,
+    mode = UPGRADE_FUNDING_MODES.WAQF_100,
+    useAmanah = false,
+    scene = null,
+    clockState = null,
+  } = {}
+) {
   if (!building || !building.isPlayer || !simState) {
     return { ok: false, reason: 'invalid_building' };
   }
@@ -923,19 +1065,177 @@ export function purchaseUpgrade(building, upgradeId, simState, { bankFrozen = fa
     return { ok: false, reason: 'already_purchased' };
   }
 
+  const splitEligible = isKhidmahUpgradeSplitEligible(def);
+  const resolvedMode =
+    splitEligible &&
+    (mode === UPGRADE_FUNDING_MODES.SPLIT_50_50 || mode === UPGRADE_FUNDING_MODES.DRIVE_100)
+      ? mode
+      : UPGRADE_FUNDING_MODES.WAQF_100;
+
+  if (resolvedMode !== UPGRADE_FUNDING_MODES.WAQF_100 && building.activeUpgradeDrive) {
+    return { ok: false, reason: 'drive_already_active' };
+  }
+  if (building.activeUpgradeDrive && building.activeUpgradeDrive.upgradeId === upgrade.id) {
+    return { ok: false, reason: 'drive_already_active' };
+  }
+
   const cost = upgrade.cost || 0;
-  if (!simState.unlimitedFunds) {
-    if ((simState.funds || 0) < cost) {
+  // Commercial Waqf upgrades are strictly blocked from Amanah Pool
+  const canUseAmanah = splitEligible && Boolean(useAmanah);
+
+  if (resolvedMode === UPGRADE_FUNDING_MODES.WAQF_100) {
+    const pay = deductUpgradeCost(simState, cost, {
+      allowAmanah: canUseAmanah,
+      preferAmanah: canUseAmanah,
+    });
+    if (!pay.ok) {
       return { ok: false, reason: 'insufficient_funds', needed: cost };
     }
-    simState.funds = Math.round(((simState.funds || 0) - cost) * 100) / 100;
+    if (!Array.isArray(building.upgradesPurchased)) {
+      building.upgradesPurchased = [];
+    }
+    building.upgradesPurchased.push(upgrade.id);
+    if (def.id === 'grand_masjid' && clockState?.month === RAMADAN_MONTH) {
+      simState.completedGrandMasjidUpgradeInRamadan = true;
+    }
+    return {
+      ok: true,
+      completed: true,
+      mode: resolvedMode,
+      upgrade,
+      cost,
+      upfrontPaid: cost,
+      paidFromAmanah: pay.paidFromAmanah,
+      paidFromWaqf: pay.paidFromWaqf,
+    };
   }
+
+  const upfrontCost =
+    resolvedMode === UPGRADE_FUNDING_MODES.SPLIT_50_50 ? Math.floor(cost * 0.5) : 0;
+  const targetAmount = Math.max(1, cost - upfrontCost);
+
+  if (upfrontCost > 0) {
+    const pay = deductUpgradeCost(simState, upfrontCost, {
+      allowAmanah: canUseAmanah,
+      preferAmanah: canUseAmanah,
+    });
+    if (!pay.ok) {
+      return { ok: false, reason: 'insufficient_funds', needed: upfrontCost };
+    }
+  }
+
+  // Donation Fatigue (Masjid Adab): simultaneous active drive OR < 6 days since previous drive
+  const curDay = Number(clockState?.totalDaysElapsed) || 0;
+  const otherActiveDrive = Boolean(
+    scene?.structures?.some(
+      (s) => s.isPlayer && s.id !== building.id && Boolean(s.activeUpgradeDrive)
+    )
+  );
+  const recentDrive =
+    typeof simState.lastCommunityDriveDay === 'number' &&
+    curDay - simState.lastCommunityDriveDay < DONATION_FATIGUE_COOLDOWN_DAYS;
+  let triggeredFatigue = false;
+  if (otherActiveDrive || recentDrive) {
+    simState.donationFatigueDays = Math.max(
+      Number(simState.donationFatigueDays) || 0,
+      DONATION_FATIGUE_DURATION_DAYS
+    );
+    triggeredFatigue = true;
+  }
+  simState.lastCommunityDriveDay = curDay;
+
+  if (simState.buildFastActive) {
+    if (!Array.isArray(building.upgradesPurchased)) {
+      building.upgradesPurchased = [];
+    }
+    building.upgradesPurchased.push(upgrade.id);
+    if (resolvedMode === UPGRADE_FUNDING_MODES.DRIVE_100 && isPrayerSpaceId(def.id)) {
+      simState.completedFullDriveUpgrade = true;
+    }
+    if (def.id === 'grand_masjid' && clockState?.month === RAMADAN_MONTH) {
+      simState.completedGrandMasjidUpgradeInRamadan = true;
+    }
+    return {
+      ok: true,
+      completed: true,
+      mode: resolvedMode,
+      upgrade,
+      cost,
+      upfrontPaid: upfrontCost,
+      triggeredFatigue,
+    };
+  }
+
+  building.activeUpgradeDrive = {
+    upgradeId: upgrade.id,
+    mode: resolvedMode,
+    totalCost: cost,
+    upfrontPaid: upfrontCost,
+    targetAmount,
+    collectedAmount: 0,
+    startedDay: curDay,
+    toppedOff: false,
+  };
+
+  return {
+    ok: true,
+    completed: false,
+    mode: resolvedMode,
+    upgrade,
+    cost,
+    upfrontPaid: upfrontCost,
+    targetAmount,
+    triggeredFatigue,
+  };
+}
+
+export function topOffUpgradeDrive(
+  building,
+  simState,
+  { bankFrozen = false, clockState = null } = {}
+) {
+  if (!building || !building.isPlayer || !building.activeUpgradeDrive || !simState) {
+    return { ok: false, reason: 'no_active_drive' };
+  }
+  if (bankFrozen) {
+    return { ok: false, reason: 'bank_frozen' };
+  }
+  const def = getBuildingDef(building.defId || building.spriteKey);
+  if (!def) return { ok: false, reason: 'unknown_building' };
+
+  const drive = building.activeUpgradeDrive;
+  const remaining = Math.max(
+    0,
+    Math.round(((drive.targetAmount || 0) - (drive.collectedAmount || 0)) * 100) / 100
+  );
+  const canUseAmanah = isKhidmahUpgradeSplitEligible(def);
+  const pay = deductUpgradeCost(simState, remaining, {
+    allowAmanah: canUseAmanah,
+    preferAmanah: canUseAmanah,
+  });
+  if (!pay.ok) {
+    return { ok: false, reason: 'insufficient_funds', needed: remaining };
+  }
+
   if (!Array.isArray(building.upgradesPurchased)) {
     building.upgradesPurchased = [];
   }
-  building.upgradesPurchased.push(upgrade.id);
+  if (!building.upgradesPurchased.includes(drive.upgradeId)) {
+    building.upgradesPurchased.push(drive.upgradeId);
+  }
+  if (def.id === 'grand_masjid' && clockState?.month === RAMADAN_MONTH) {
+    simState.completedGrandMasjidUpgradeInRamadan = true;
+  }
+  const upgrade = (def.upgrades || []).find((u) => u.id === drive.upgradeId) || null;
+  building.activeUpgradeDrive = null;
 
-  return { ok: true, upgrade, cost };
+  return {
+    ok: true,
+    upgrade,
+    paid: remaining,
+    paidFromAmanah: pay.paidFromAmanah,
+    paidFromWaqf: pay.paidFromWaqf,
+  };
 }
 
 /**

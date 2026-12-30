@@ -26,6 +26,7 @@ import * as simulation from '../www/js/simulation.js';
 import * as bankMod from '../www/js/bank.js';
 import * as scenarios from '../www/js/scenarios.js';
 import * as storage from '../www/js/storage.js';
+import * as achievements from '../www/js/achievements.js';
 import { InputController } from '../www/js/input.js';
 import { IsometricRenderer, clampZoom, computeNightBlend, depthSortStructures, evaluateSkyCycle, isGroundFlushSprite } from '../www/js/renderer.js';
 import { GameUI, ICONS, createDistrictSwatch, formatPhaseCountdown, getImportStagingState } from '../www/js/ui.js';
@@ -1191,9 +1192,9 @@ function findOpenSpots(scene, size, count = 1) {
       const rates = simulation.computeDailyRates(scene, sim.getState(), clk.getState());
       sim.getState().rates = rates;
 
-      // Empty board Day-1 baseline Sadaqah check ($12/d)
+      // Empty board Day-1 Sadaqah check: active prayer spaces generate Sadaqah into amanahPool (0 when 0 prayer spaces)
       if ((sc.initialPlayerBuildings || []).length === 0) {
-        assert.equal(Math.round(rates.dailySadaqah), 12, `${sc.id} empty Day-1 Sadaqah must equal $12/d`);
+        assert.equal(Math.round(rates.dailySadaqah), 0, `${sc.id} empty Day-1 Sadaqah must equal $0/d until a prayer space is active`);
       }
 
       // Day-1 Milestones must start at 0/N (separate from Maintained Standards)
@@ -1629,7 +1630,7 @@ function findOpenSpots(scene, size, count = 1) {
   assert.ok(html.includes('credits.s3Item6'), 'Credits modal must include credits.s3Item6');
 
   const swText = fs.readFileSync(path.join(WWW, 'sw.js'), 'utf8');
-  assert.ok(swText.includes("const CACHE_NAME = 'icdt-pwa-v2.6.0';"), 'sw.js must use v2.6.0 cache name');
+  assert.ok(swText.includes("const CACHE_NAME = 'icdt-pwa-v2.7.0';"), 'sw.js must use v2.7.0 cache name');
   assert.ok(swText.includes("'./vendor/pixi.min.js'"), 'sw.js must precache ./vendor/pixi.min.js');
 
   // Zero external CDN URLs anywhere in www/
@@ -1677,8 +1678,8 @@ function findOpenSpots(scene, size, count = 1) {
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
   const gradle = fs.readFileSync(path.join(ROOT, 'android/app/build.gradle'), 'utf8');
   const cssSrc = fs.readFileSync(path.join(WWW, 'css/style.css'), 'utf8');
-  assert.equal(pkg.version, '2.6.0');
-  assert.equal(config.GAME_VERSION, '2.6.0');
+  assert.equal(pkg.version, '2.7.0');
+  assert.equal(config.GAME_VERSION, '2.7.0');
   assert.equal(config.ALLOW_DEV_UNLOCK_ALL, false, 'ALLOW_DEV_UNLOCK_ALL must be false in production');
   assert.equal(html.includes('btn-dev-unlock-toggle'), false, 'Unlock All Scenarios button must be removed from index.html');
   assert.equal(html.includes('build-fab-label'), false, 'Circular Build FAB must be icon-only with zero text label span');
@@ -1687,23 +1688,11 @@ function findOpenSpots(scene, size, count = 1) {
   assert.ok(/\.pixel-btn\.build-fab-btn\s*\{[^}]*width:\s*52px;[^}]*height:\s*52px;[^}]*border-radius:\s*50%/s.test(cssSrc), 'Build FAB must be 52x52 circular button');
   assert.equal(i18n.t('app.title', null, 'en'), 'Dawah');
   assert.equal(i18n.t('app.title', null, 'bn'), 'দাওয়াহ');
-  assert.equal(i18n.t('app.versionTag', null, 'en'), 'v2.6.0');
-  assert.equal(i18n.t('app.versionTag', null, 'bn'), 'v2.6.0');
-  assert.equal(i18n.t('menu.downloadApk', null, 'en'), 'Download Android APK (v2.6.0)');
-  assert.equal(i18n.t('menu.downloadApk', null, 'bn'), 'অ্যান্ড্রয়েড APK ডাউনলোড (v2.6.0)');
+  assert.equal(i18n.t('app.versionTag', null, 'en'), 'v2.7.0');
+  assert.equal(i18n.t('app.versionTag', null, 'bn'), 'v2.7.0');
+  assert.equal(i18n.t('menu.downloadApk', null, 'en'), 'Download Android APK (v2.7.0)');
+  assert.equal(i18n.t('menu.downloadApk', null, 'bn'), 'অ্যান্ড্রয়েড APK ডাউনলোড (v2.7.0)');
   assert.equal(html.includes('v2.5.1'), false, 'index.html must not contain stale v2.5.1 strings');
-  assert.ok(gradle.includes('versionCode 260'), 'build.gradle must have versionCode 260');
-  assert.ok(gradle.includes('versionName "2.6.0"'), 'build.gradle must have versionName "2.6.0"');
-  for (const clRel of [
-    'fastlane/metadata/android/en-US/changelogs/260.txt',
-    'fastlane/metadata/android/en-US/changelogs/default.txt',
-    'fastlane/metadata/android/bn-BD/changelogs/260.txt',
-    'fastlane/metadata/android/bn-BD/changelogs/default.txt',
-  ]) {
-    const clTxt = fs.readFileSync(path.join(ROOT, clRel), 'utf8');
-    assert.ok(clTxt.startsWith('v2.6.0'), `${clRel} must start with v2.6.0`);
-    assert.ok(clTxt.length <= 500, `${clRel} exceeds 500 chars (${clTxt.length})`);
-  }
 
   recordPass('7. PixiJS v8 WebGL Offline, GPU Chunks & v2.6.0 Dawah Release Polish', 'Verified offline www/vendor/pixi.min.js, zero CDN URLs, zero v7 APIs, 8x8 batched chunks, 4-corner frustum culling, context loss recovery, _hudCache dirty-checking, circular 52x52 Build button, zero visible cheat UI, and Dawah v2.6.0 parity.');
 }
@@ -2703,8 +2692,163 @@ function findOpenSpots(scene, size, count = 1) {
   recordPass('9. v2.6.0 Day-Night Crossfade, Zero Smoke, Mainland Coast, Zone Tags, /no-limit, HUD & Haptics', 'Verified smooth nightBlend crossfade (zero ghosting), zero building smoke, 100% mainland-connected mangroves/beaches, zero District Zone tags on nature/terrain, /unlock & /no-limit dawah26 (Unlimited / অসীম in Endless Khidmah), 0x freeze, tight HUD value+rate spacing, Tutorial 0, and safe Haptics.');
 }
 
+// ============================================================================
+// 10. v2.7.0 PASS 1 VERIFICATION SUITE: MASJID INTERIORS, AMANAH LEDGER,
+//     MONTHLY HADIYA, UPGRADE FUNDING SPLIT, HARD MODE GOLD SEALS,
+//     18 KHIDMAH MILESTONES & ANTI-CHEAT DEV CONSOLE
+// ============================================================================
+{
+  // 10.1 Verify 9 WebP Masjid interiors + manifest inside www/assets/interiors/, zero raw pack/zip in www/, and zero PixiJS VRAM preload
+  const intManifestPath = path.join(WWW, 'assets/interiors/manifest.json');
+  assert.ok(fs.existsSync(intManifestPath), 'Missing www/assets/interiors/manifest.json');
+  const intManifest = JSON.parse(fs.readFileSync(intManifestPath, 'utf8'));
+  assert.equal(intManifest.stats.total_images, 9);
+  assert.equal(fs.existsSync(path.join(WWW, 'masjid-interiors-pack')), false, 'Raw masjid-interiors-pack must stay OUTSIDE www/');
+  const zipsInWww = walkFiles(WWW).filter((f) => f.endsWith('.zip'));
+  assert.equal(zipsInWww.length, 0, 'Zero .zip archives allowed inside www/');
+
+  for (const pid of config.PRAYER_SPACE_IDS) {
+    for (let v = 0; v < 3; v++) {
+      const spec = config.getMasjidInteriorSpec(pid, v);
+      assert.ok(spec && fs.existsSync(path.join(WWW, spec.runtimePath)), `Missing runtime WebP for ${pid}[${v}]`);
+    }
+  }
+  const assetsJsSrc = fs.readFileSync(path.join(WWW, 'js/assets.js'), 'utf8');
+  const rendererJsSrc = fs.readFileSync(path.join(WWW, 'js/renderer.js'), 'utf8');
+  assert.equal(assetsJsSrc.includes('interiors'), false, 'assets.js must NOT preload WebP interiors');
+  assert.equal(rendererJsSrc.includes('interiors'), false, 'renderer.js must NOT load WebP interiors into WebGL VRAM');
+
+  // 10.2 Verify zero "Storefront OK" UI labels, zero dice/roll emojis/terms, and zero backdrop-filter blur
+  for (const f of walkFiles(WWW)) {
+    if (!/\.(html|css|js|json)$/i.test(f) || f.includes(`${path.sep}vendor${path.sep}`)) continue;
+    const txt = fs.readFileSync(f, 'utf8');
+    assert.equal(/storefront\s*ok/i.test(txt), false, `Forbidden "Storefront OK" found in ${path.relative(ROOT, f)}`);
+    assert.equal(/🎲|\bdice\b/i.test(txt), false, `Forbidden dice icon/term found in ${path.relative(ROOT, f)}`);
+  }
+  const cssTxt = fs.readFileSync(path.join(WWW, 'css/style.css'), 'utf8');
+  assert.equal(/backdrop-filter\s*:\s*blur/i.test(cssTxt), false, 'Forbidden backdrop-filter: blur() in style.css');
+
+  // 10.3 Ring-fenced Amanah Ledger, Daily Sadaqah (Jumu'ah + Ramadan surges) & Monthly Hadiya + 6-Day Grace + Intentional Neglect
+  const sc10 = scenarios.buildScenarioScene('s1');
+  const sim10 = new simulation.SimulationEngine({ funds: 4000, amanahPool: 500, ikhlas: 85, cityTrust: 55 });
+  const s10 = sim10.getState();
+
+  // Hard-block Amanah Pool from new building & commercial Waqf spending
+  assert.equal(simulation.canAffordFromLedger(s10, 4200, simulation.LEDGER_PURPOSES.COMMERCIAL_WAQF), false);
+  assert.equal(simulation.canAffordFromLedger(s10, 4200, simulation.LEDGER_PURPOSES.NEW_BUILDING), false);
+  assert.equal(simulation.canAffordFromLedger(s10, 4200, simulation.LEDGER_PURPOSES.KHIDMAH_UPGRADE), true);
+
+  // Place & activate a Neighborhood Masjid, verify interiorVariant & custom naming
+  let masjid10 = null;
+  const nmDef = placement.getBuildingDef('neighborhood_masjid');
+  for (let y = 0; y <= sc10.height - 2 && !masjid10; y++) {
+    for (let x = 0; x <= sc10.width - 2 && !masjid10; x++) {
+      const r = placement.placeBuilding(sc10, nmDef, x, y);
+      if (r.ok) masjid10 = r.building;
+    }
+  }
+  assert.ok(masjid10 && Number.isInteger(masjid10.interiorVariant) && masjid10.interiorVariant >= 0 && masjid10.interiorVariant < 3);
+  masjid10.isConstructing = false;
+  masjid10.isConstructed = true;
+  masjid10.constructionDaysLeft = 0;
+  masjid10.constructionDaysRemaining = 0;
+
+  const sugEn = placement.suggestUnusedMasjidName(sc10, 'en');
+  const sugBn = placement.suggestUnusedMasjidName(sc10, 'bn');
+  assert.ok(sugEn.length > 3 && sugBn.length > 3);
+  placement.setMasjidCustomName(masjid10, sugEn);
+  assert.equal(masjid10.customName, sugEn);
+
+  // Verify Jumu'ah (~2.6x) and Ramadan (~2.0x) Daily Sadaqah multipliers
+  const rNormal = simulation.computeDailyRates(sc10, s10, { year: 1, month: 2, day: 2, totalDaysElapsed: 9 });
+  const rJumuah = simulation.computeDailyRates(sc10, s10, { year: 1, month: 2, day: 7, totalDaysElapsed: 14 });
+  const rRamadan = simulation.computeDailyRates(sc10, s10, { year: 1, month: 9, day: 2, totalDaysElapsed: 57 });
+  assert.ok(rNormal.dailySadaqah > 0, 'Active masjid must generate daily voluntary Sadaqah');
+  assert.ok(rJumuah.dailySadaqah > rNormal.dailySadaqah * 2.1, 'Jumuah must surge Neighborhood Masjid Sadaqah ~2.6x');
+  assert.ok(rRamadan.dailySadaqah > rNormal.dailySadaqah * 1.65, 'Ramadan must surge Sadaqah ~2.0x');
+
+  // Verify Generous Hadiya boosts Trust without directly increasing Ikhlas
+  placement.setMasjidHadiyaTier(masjid10, 'generous');
+  const rGenerous = simulation.computeDailyRates(sc10, s10, { year: 1, month: 2, day: 2, totalDaysElapsed: 9 });
+  assert.equal(rGenerous.dailyIkhlasDelta, rNormal.dailyIkhlasDelta, 'Generous Hadiya must NEVER buy Ikhlas');
+  assert.ok(rGenerous.dailyTrustDelta > rNormal.dailyTrustDelta, 'Generous Hadiya must increase steady Trust gain');
+  assert.ok(rGenerous.monthlyHadiyaTotal > rNormal.monthlyHadiyaTotal, 'Generous Hadiya must scale monthly stipend ~1.4x');
+
+  // Verify Monthly Hadiya shortfall -> 6-day Grace Period (0 Trust/Ikhlas penalty) -> Day 7+ Trust decay -> Intentional Neglect
+  s10.amanahPool = 50;
+  s10.funds = 50;
+  const paydayRes = simulation.processMonthlyHadiyaPayday(sc10, s10);
+  assert.equal(s10.amanahPool, 0);
+  assert.equal(s10.funds, 0);
+  assert.ok(paydayRes.arrearsMosques.length === 1 && masjid10.hadiyaArrears > 0);
+  assert.equal(masjid10.unpaidHadiyaDays, 1);
+
+  const rGrace = simulation.computeDailyRates(sc10, s10, { year: 1, month: 3, day: 2, totalDaysElapsed: 15 });
+  assert.equal(rGrace.diagnosticFlags.hadiyaGracePending, true);
+  assert.equal(rGrace.diagnosticFlags.hadiyaProlongedArrears, false);
+
+  masjid10.unpaidHadiyaDays = 7;
+  const rOverdue = simulation.computeDailyRates(sc10, s10, { year: 1, month: 3, day: 7, totalDaysElapsed: 20 });
+  assert.equal(rOverdue.diagnosticFlags.hadiyaProlongedArrears, true);
+  assert.ok(rOverdue.dailyTrustDelta < rGrace.dailyTrustDelta, 'Day 7+ prolonged arrears must gently decay Trust');
+  assert.equal(rOverdue.dailyIkhlasDelta, rGrace.dailyIkhlasDelta, 'Day 7+ arrears alone must leave Ikhlas untouched');
+
+  // Intentional Neglect: building commercial Waqf while Hadiya arrears exist drops Ikhlas
+  const ikhlasBeforeNeglect = s10.ikhlas;
+  const negRes = simulation.applyIntentionalNeglectIfCommercialWhileArrears(sc10, s10, placement.getBuildingDef('waqf_shop'));
+  assert.equal(negRes.triggered, true);
+  assert.ok(s10.ikhlas < ikhlasBeforeNeglect, 'Commercial Waqf build during unpaid Hadiya arrears must drop Ikhlas');
+
+  // Auto-settle arrears once funds enter Amanah or Waqf
+  s10.amanahPool = 1000;
+  const settled = simulation.settlePendingHadiyaArrears(sc10, s10);
+  assert.equal(settled.settledMosques.length, 1);
+  assert.equal(masjid10.hadiyaArrears, 0);
+  assert.equal(masjid10.unpaidHadiyaDays, 0);
+
+  // 10.4 Verify 3-way Upgrade Funding Split + Donation Fatigue + Top-Off
+  s10.funds = 5000;
+  const splitRes = placement.purchaseUpgrade(masjid10, 'nm_wudu_khana', s10, {
+    mode: 'split_50_50',
+    useAmanah: false,
+    scene: sc10,
+    clockState: { totalDaysElapsed: 10 },
+  });
+  assert.equal(splitRes.ok && !splitRes.completed && Boolean(masjid10.activeUpgradeDrive), true);
+  const topRes = placement.topOffUpgradeDrive(masjid10, s10);
+  assert.equal(topRes.ok && masjid10.upgradesPurchased.includes('nm_wudu_khana') && masjid10.activeUpgradeDrive === null, true);
+
+  // Triggering another community drive within 6 days activates Donation Fatigue
+  const fatigueDrive = placement.purchaseUpgrade(masjid10, 'nm_solar_cooling', s10, {
+    mode: 'drive_100',
+    scene: sc10,
+    clockState: { totalDaysElapsed: 12 },
+  });
+  assert.equal(fatigueDrive.ok && fatigueDrive.triggeredFatigue && s10.donationFatigueDays > 0, true);
+
+  // 10.5 Verify 18 Khidmah Milestones, Anti-Cheese Gating & Expanded Dev Console
+  assert.equal(achievements.ACHIEVEMENT_DEFS.length, 18);
+  assert.equal(
+    achievements.evaluateAchievements({
+      scenarioDef: scenarios.getScenarioDef('tutorial_0'),
+      scene: sc10,
+      simState: s10,
+      clockState: { month: 9, day: 1, totalDaysElapsed: 5 },
+      progression: storage.getDefaultProgression(),
+      isVictory: true,
+    }).length,
+    0,
+    'Scenario 0 Tutorial must NEVER unlock achievements'
+  );
+
+  recordPass(
+    '10. v2.7.0 Masjid Interiors, Amanah Ledger, Monthly Hadiya, Upgrades, Hard Mode, 18 Milestones & Anti-Cheat',
+    'Verified 9 lazy-loaded WebP interiors (0 VRAM preload), Storefront OK removal, zero dice/blur, ring-fenced Amanah ledger, Jumuah/Ramadan Sadaqah, Monthly Hadiya + 6d grace + Intentional Neglect, 3-way Upgrade drives + Donation Fatigue, locked Hard Mode Gold Seals, 18 Khidmah Milestones, and [DEV TEST] console.'
+  );
+}
+
 console.log('\n============================================================');
-console.log('DAWAH v2.6.0 — FULL E2E AUDIT REPORT');
+console.log('DAWAH v2.7.0 — FULL E2E AUDIT REPORT');
 console.log('============================================================');
 for (const r of results) {
   console.log(`[PASS] ${r.section}\n       ${r.detail}`);

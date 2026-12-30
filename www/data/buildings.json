@@ -38,8 +38,8 @@
           "i18nSlot": "upgrade1",
           "cost": 450,
           "modifiers": {
-            "oldMuslimCapacity": 15,
-            "trustDeltaPerDay": 0.3
+            "oldMuslimCapacity": 18,
+            "trustDeltaPerDay": 0.35
           }
         },
         {
@@ -47,9 +47,19 @@
           "i18nSlot": "upgrade2",
           "cost": 600,
           "modifiers": {
-            "popularityPerDay": 12,
-            "oldMuslimCapacity": 10,
-            "ikhlasImpact": 0.5
+            "popularityPerDay": 14,
+            "oldMuslimCapacity": 12,
+            "ikhlasImpact": 0.5,
+            "dawahAuraBonus": 0.12
+          }
+        },
+        {
+          "id": "musalla_solar_cooling",
+          "i18nSlot": "upgrade3",
+          "cost": 550,
+          "modifiers": {
+            "upkeepMultiplier": 0.75,
+            "stormHeatMitigation": true
           }
         }
       ],
@@ -89,12 +99,21 @@
       },
       "upgrades": [
         {
-          "id": "nm_acoustics",
-          "i18nSlot": "upgrade1",
-          "cost": 1100,
+          "id": "nm_wudu_khana",
+          "i18nSlot": "upgrade3",
+          "cost": 950,
           "modifiers": {
-            "noiseRadius": -1,
-            "trustDeltaPerDay": 0.5
+            "oldMuslimCapacity": 45,
+            "trustDeltaPerDay": 0.45
+          }
+        },
+        {
+          "id": "nm_solar_cooling",
+          "i18nSlot": "upgrade4",
+          "cost": 1350,
+          "modifiers": {
+            "upkeepMultiplier": 0.72,
+            "stormHeatMitigation": true
           }
         },
         {
@@ -103,7 +122,28 @@
           "cost": 1600,
           "modifiers": {
             "oldMuslimCapacity": 72,
+            "trustDeltaPerDay": 0.4,
             "sadaqahMultiplier": 1.25
+          }
+        },
+        {
+          "id": "nm_maktab_library",
+          "i18nSlot": "upgrade5",
+          "cost": 1450,
+          "modifiers": {
+            "popularityPerDay": 35,
+            "newMuslimSupportCapacity": 10,
+            "dawahAuraBonus": 0.15
+          }
+        },
+        {
+          "id": "nm_acoustics",
+          "i18nSlot": "upgrade1",
+          "cost": 1100,
+          "modifiers": {
+            "noiseRadius": -1,
+            "trustDeltaPerDay": 0.5,
+            "sadaqahMultiplier": 1.15
           }
         }
       ],
@@ -144,12 +184,12 @@
       },
       "upgrades": [
         {
-          "id": "gm_courtyard_library",
-          "i18nSlot": "upgrade1",
-          "cost": 4500,
+          "id": "gm_wudu_khana",
+          "i18nSlot": "upgrade3",
+          "cost": 2800,
           "modifiers": {
-            "popularityPerDay": 90,
-            "trustDeltaPerDay": 1
+            "oldMuslimCapacity": 120,
+            "trustDeltaPerDay": 0.8
           }
         },
         {
@@ -158,7 +198,39 @@
           "cost": 3800,
           "modifiers": {
             "upkeepMultiplier": 0.65,
+            "stormHeatMitigation": true,
             "ikhlasImpact": 1.5
+          }
+        },
+        {
+          "id": "gm_womens_section",
+          "i18nSlot": "upgrade4",
+          "cost": 4200,
+          "modifiers": {
+            "oldMuslimCapacity": 160,
+            "trustDeltaPerDay": 0.9,
+            "sadaqahMultiplier": 1.3
+          }
+        },
+        {
+          "id": "gm_courtyard_library",
+          "i18nSlot": "upgrade1",
+          "cost": 4500,
+          "modifiers": {
+            "popularityPerDay": 95,
+            "trustDeltaPerDay": 1,
+            "newMuslimSupportCapacity": 25,
+            "dawahAuraBonus": 0.2
+          }
+        },
+        {
+          "id": "gm_sound_system",
+          "i18nSlot": "upgrade5",
+          "cost": 3200,
+          "modifiers": {
+            "noiseRadius": -1,
+            "popularityPerDay": 65,
+            "sadaqahMultiplier": 1.2
           }
         }
       ],
@@ -212,6 +284,15 @@
           "modifiers": {
             "trustDeltaPerDay": 0.4,
             "popularityPerDay": 14
+          }
+        },
+        {
+          "id": "maktab_solar_fans",
+          "i18nSlot": "upgrade3",
+          "cost": 500,
+          "modifiers": {
+            "upkeepMultiplier": 0.78,
+            "oldMuslimCapacity": 12
           }
         }
       ],
@@ -268,6 +349,15 @@
             "examWeekMultiplier": 2,
             "trustDeltaPerDay": 0.5
           }
+        },
+        {
+          "id": "lib_braille_audio_free",
+          "i18nSlot": "upgrade3",
+          "cost": 720,
+          "modifiers": {
+            "popularityPerDay": 18,
+            "trustDeltaPerDay": 0.45
+          }
         }
       ],
       "constructionDays": 4
@@ -319,6 +409,15 @@
           "modifiers": {
             "trustDeltaPerDay": 0.7,
             "popularityPerDay": 12
+          }
+        },
+        {
+          "id": "food_clean_water_tap",
+          "i18nSlot": "upgrade3",
+          "cost": 420,
+          "modifiers": {
+            "weatherBonusMultiplier": 1.25,
+            "trustDeltaPerDay": 0.5
           }
         }
       ],
@@ -373,6 +472,15 @@
             "trustDeltaPerDay": 0.8,
             "ikhlasImpact": 1
           }
+        },
+        {
+          "id": "med_maternal_corner",
+          "i18nSlot": "upgrade3",
+          "cost": 820,
+          "modifiers": {
+            "trustDeltaPerDay": 0.9,
+            "popularityPerDay": 18
+          }
         }
       ],
       "constructionDays": 4
@@ -424,6 +532,15 @@
           "modifiers": {
             "trustDeltaPerDay": 0.6,
             "weatherBonusMultiplier": 1.3
+          }
+        },
+        {
+          "id": "water_solar_pump",
+          "i18nSlot": "upgrade3",
+          "cost": 440,
+          "modifiers": {
+            "upkeepMultiplier": 0.72,
+            "coverageRadius": 1
           }
         }
       ],
@@ -477,6 +594,15 @@
             "weatherBonusMultiplier": 1.4,
             "trustDeltaPerDay": 0.7
           }
+        },
+        {
+          "id": "relief_dry_storage",
+          "i18nSlot": "upgrade3",
+          "cost": 620,
+          "modifiers": {
+            "upkeepMultiplier": 0.76,
+            "ikhlasImpact": 1
+          }
         }
       ],
       "constructionDays": 3
@@ -529,6 +655,15 @@
           "modifiers": {
             "trustDeltaPerDay": 1,
             "newMuslimSupportCapacity": 4
+          }
+        },
+        {
+          "id": "support_skills_desk",
+          "i18nSlot": "upgrade3",
+          "cost": 840,
+          "modifiers": {
+            "ikhlasImpact": 1.5,
+            "trustDeltaPerDay": 0.7
           }
         }
       ],
@@ -687,6 +822,15 @@
           "modifiers": {
             "newMuslimSupportCapacity": 25,
             "popularityPerDay": 30
+          }
+        },
+        {
+          "id": "hub_family_hospitality",
+          "i18nSlot": "upgrade3",
+          "cost": 1300,
+          "modifiers": {
+            "trustDeltaPerDay": 0.8,
+            "newMuslimSupportCapacity": 15
           }
         }
       ],

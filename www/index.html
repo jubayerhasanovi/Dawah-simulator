@@ -26,7 +26,7 @@
           <h1 class="menu-title" data-i18n="app.title">Dawah</h1>
           <p class="menu-sub" data-i18n="app.subtitle">16-Bit Halal Community &amp; Waqf Strategy</p>
           <div class="menu-brand-meta">
-            <span class="menu-version-tag pill pill-ok" data-i18n="app.versionTag">v2.6.0</span>
+            <span class="menu-version-tag pill pill-ok" data-i18n="app.versionTag">v2.7.0</span>
             <button type="button" id="btn-menu-lang" class="pixel-btn pixel-btn-gold menu-lang-btn" aria-label="Toggle Language and Currency">
               <span data-i18n="app.langToggleLabel">EN/$ | বাংলা/৳</span>
             </button>
@@ -65,9 +65,14 @@
             <span class="menu-btn-main" data-i18n="menu.credits">Credits &amp; Transparency</span>
           </button>
 
+          <button type="button" id="btn-mm-achievements" class="pixel-btn pixel-btn-emerald menu-btn menu-span-2">
+            <span class="menu-btn-main" data-i18n="menu.achievements">Khidmah Milestones</span>
+            <span id="mm-achievements-sub" class="menu-btn-sub">0 / 18</span>
+          </button>
+
           <a id="link-download-apk" class="apk-download-link menu-span-2" href="./downloads/islamic-dawah-tycoon.apk" download="islamic-dawah-tycoon.apk">
             <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M7 2 H9 V8 H12 L8 12 L4 8 H7 Z" fill="currentColor"/><rect x="3" y="13" width="10" height="2" fill="currentColor"/></svg>
-            <span data-i18n="menu.downloadApk">Download Android APK (v2.6.0)</span>
+            <span data-i18n="menu.downloadApk">Download Android APK (v2.7.0)</span>
           </a>
         </div>
       </div>
@@ -97,11 +102,22 @@
             <div class="stat-row" id="chip-funds">
               <span class="stat-lbl">
                 <svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="#63f2a0" stroke-width="2"/><rect x="7" y="4" width="2" height="8" fill="#63f2a0"/></svg>
-                <span data-i18n="hud.micro.funds">Funds</span>
+                <span data-i18n="hud.micro.funds">Waqf</span>
               </span>
               <span class="stat-val-group">
                 <span id="hud-funds" class="metric-val">$9,000</span>
                 <span id="hud-funds-net" class="metric-sub">+$0/d</span>
+              </span>
+            </div>
+
+            <div class="stat-row" id="chip-amanah">
+              <span class="stat-lbl">
+                <svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="1.5" fill="none" stroke="#7cd8ff" stroke-width="1.6"/><path d="M5.5 7 V5 A2.5 2.5 0 0 1 10.5 5 V7" fill="none" stroke="#7cd8ff" stroke-width="1.6"/></svg>
+                <span data-i18n="hud.micro.amanah">Amanah</span>
+              </span>
+              <span class="stat-val-group">
+                <span id="hud-amanah" class="metric-val">$0</span>
+                <span id="hud-amanah-net" class="metric-sub">+$0/d</span>
               </span>
             </div>
 
@@ -175,6 +191,8 @@
             </div>
 
             <div class="corner-badge-stack">
+              <span id="hud-dev-taint-badge" class="pill pill-err hidden" data-i18n="hud.devTestPill">[DEV TEST]</span>
+              <span id="hud-fps-pill" class="pill pill-ok hidden"></span>
               <span id="bank-countdown-badge" class="pill pill-gold hidden"></span>
               <span id="hud-timelimit-badge" class="pill pill-err hidden"></span>
             </div>
@@ -271,6 +289,10 @@
             </div>
             <div id="confirm-cost-line" class="confirm-meta"></div>
             <div id="confirm-radius-line" class="confirm-meta"></div>
+            <div id="confirm-masjid-name-row" class="confirm-masjid-name-row hidden">
+              <input id="confirm-masjid-name-input" type="text" maxlength="36" class="ed-input confirm-name-input" autocomplete="off">
+              <button type="button" id="btn-confirm-suggest-name" class="pixel-btn pixel-btn-emerald confirm-suggest-btn"></button>
+            </div>
             <div id="confirm-warning-line" class="confirm-warning hidden"></div>
           </div>
           <div class="confirm-actions">
@@ -443,7 +465,7 @@
         <div id="guide-apk-wrap" class="modal-actions">
           <a id="guide-download-apk" class="apk-download-link" href="./downloads/islamic-dawah-tycoon.apk" download="islamic-dawah-tycoon.apk">
             <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M7 2 H9 V8 H12 L8 12 L4 8 H7 Z" fill="currentColor"/><rect x="3" y="13" width="10" height="2" fill="currentColor"/></svg>
-            <span data-i18n="menu.downloadApk">Download Android APK (v2.6.0)</span>
+            <span data-i18n="menu.downloadApk">Download Android APK (v2.7.0)</span>
           </a>
         </div>
       </div>
@@ -455,7 +477,7 @@
         <div class="modal-header-row">
           <h2 id="settings-modal-title" data-i18n="settings.title">Game Settings</h2>
           <div class="option-row">
-            <span class="menu-version-tag pill pill-ok" data-i18n="app.versionTag">v2.6.0</span>
+            <span class="menu-version-tag pill pill-ok" data-i18n="app.versionTag">v2.7.0</span>
             <button type="button" id="btn-settings-close" class="pixel-btn" data-i18n="pause.resume">Resume</button>
           </div>
         </div>
@@ -480,9 +502,11 @@
         <div class="modal-section">
           <label class="modal-label" data-i18n="settings.difficulty">Difficulty Mode</label>
           <div class="option-row">
-            <button type="button" class="pixel-btn settings-diff-btn" data-set-diff="guided" data-i18n="settings.difficulty.guided">Guided Mode</button>
-            <button type="button" class="pixel-btn settings-diff-btn" data-set-diff="classic" data-i18n="settings.difficulty.classic">Classic Mode</button>
+            <button type="button" class="pixel-btn settings-diff-btn" data-set-diff="guided" data-i18n="settings.difficulty.guided">Easy (Guided)</button>
+            <button type="button" class="pixel-btn settings-diff-btn" data-set-diff="classic" data-i18n="settings.difficulty.classic">Normal (Classic)</button>
+            <button type="button" class="pixel-btn settings-diff-btn" data-set-diff="hard" data-i18n="settings.difficulty.hard">Hard Mode</button>
           </div>
+          <p id="settings-diff-lock-note" class="modal-note settings-lock-note hidden" data-i18n="settings.difficultyLockedNote">Locked for this run</p>
         </div>
 
         <div class="modal-section">
@@ -511,6 +535,7 @@
           <label class="modal-label" data-i18n="settings.haptics">Haptics</label>
           <div class="option-row">
             <button type="button" id="btn-settings-haptics" class="pixel-btn" data-i18n="settings.hapticsOn">Haptics: On</button>
+            <button type="button" id="btn-menu-achievements" class="pixel-btn pixel-btn-gold" data-i18n="menu.achievements">Khidmah Milestones</button>
             <button type="button" id="btn-menu-credits" class="pixel-btn" data-i18n="menu.credits">Credits &amp; Transparency</button>
           </div>
         </div>
@@ -553,7 +578,7 @@
           <h2 id="credits-modal-title" data-i18n="credits.title">Credits &amp; Transparency</h2>
           <button type="button" id="btn-credits-close" class="pixel-btn" data-i18n="menu.close">Close</button>
         </div>
-        <div class="menu-version-tag" data-i18n="app.versionTag">v2.6.0</div>
+        <div class="menu-version-tag" data-i18n="app.versionTag">v2.7.0</div>
 
         <div class="credits-divider" aria-hidden="true">
           <span class="credits-line"></span>
@@ -734,6 +759,17 @@
     <!-- Comprehensive Bilingual Building Info & Inspection Modal (`ⓘ` on Build Cards + Tap-to-Inspect on Map) -->
     <div id="building-info-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="binfo-name">
       <div class="modal-card pixel-panel modal-wide modal-scroll binfo-modal-card">
+        <!-- Lazy-Loaded 16:9 Masjid Interior Backdrop (Zero WebGL VRAM, Zero backdrop-filter blur) -->
+        <div id="binfo-interior-banner" class="binfo-interior-banner hidden">
+          <img id="binfo-interior-img" class="binfo-interior-img" alt="" loading="lazy" decoding="async" width="800" height="450">
+          <div class="binfo-interior-gradient" aria-hidden="true"></div>
+          <div class="binfo-interior-topbar">
+            <span id="binfo-interior-theme" class="pill pill-ok"></span>
+            <button type="button" id="btn-binfo-toggle-interior" class="pixel-btn pixel-btn-emerald binfo-interior-toggle-btn"></button>
+          </div>
+          <div id="binfo-interior-upgrades" class="binfo-interior-upgrades"></div>
+        </div>
+
         <div class="binfo-header">
           <div class="binfo-hero">
             <canvas id="binfo-thumb" width="64" height="64" class="binfo-thumb pixel-art"></canvas>
@@ -742,6 +778,7 @@
                 <h2 id="binfo-name" class="binfo-title"></h2>
                 <span id="binfo-cat-pill" class="pill pill-gold"></span>
                 <span id="binfo-fp-pill" class="pill pill-ok"></span>
+                <span id="binfo-hadiya-pill" class="pill pill-gold hidden"></span>
               </div>
               <p id="binfo-desc" class="binfo-desc"></p>
               <div id="binfo-live-row" class="binfo-live-row hidden">
@@ -753,37 +790,65 @@
           <button type="button" id="btn-binfo-close" class="pixel-btn" aria-label="Close">✕</button>
         </div>
 
-        <div id="binfo-core-grid" class="binfo-core-grid"></div>
-
-        <div class="modal-section">
-          <div class="modal-label" data-i18n="binfo.effectsHeading">Community Effects &amp; Special Mechanics</div>
-          <div id="binfo-effects-grid" class="binfo-effects-grid"></div>
+        <!-- Overview vs Upgrades Tabs (visible when inspecting placed facilities) -->
+        <div id="binfo-tabs-bar" class="binfo-tabs-bar hidden" role="tablist">
+          <button type="button" id="btn-binfo-tab-overview" class="pixel-btn binfo-tab-btn is-active" data-binfo-tab="overview" data-i18n="binfo.tabOverview">Overview</button>
+          <button type="button" id="btn-binfo-tab-upgrades" class="pixel-btn binfo-tab-btn" data-binfo-tab="upgrades" data-i18n="binfo.tabUpgrades">Upgrades</button>
         </div>
 
-        <!-- Guided Mode "Role & Strategy" (`ভূমিকা ও কৌশল`) Helper Box -->
-        <div id="binfo-strategy-box" class="binfo-strategy-box hidden">
-          <div class="binfo-strategy-title">
-            <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><rect x="3" y="3" width="10" height="10" fill="none" stroke="#f4c553" stroke-width="1.6"/><rect x="3" y="3" width="10" height="10" transform="rotate(45 8 8)" fill="none" stroke="#f4c553" stroke-width="1.6"/></svg>
-            <span data-i18n="binfo.strategyTitle">Role &amp; Strategy</span>
+        <div id="binfo-overview-pane" class="binfo-pane">
+          <!-- Placed Prayer Space Naming & Monthly Staff Hadiya Ledger -->
+          <div id="binfo-masjid-section" class="binfo-masjid-section hidden">
+            <div class="binfo-name-edit-row">
+              <label for="binfo-masjid-name-input" class="modal-label" data-i18n="masjid.customNameLabel">Masjid Name</label>
+              <div class="binfo-name-controls">
+                <input id="binfo-masjid-name-input" type="text" maxlength="36" class="ed-input binfo-masjid-name-input" autocomplete="off">
+                <button type="button" id="btn-binfo-suggest-name" class="pixel-btn pixel-btn-emerald"></button>
+              </div>
+            </div>
+
+            <div id="binfo-masjid-ledger" class="binfo-masjid-ledger"></div>
           </div>
-          <p id="binfo-strategy-body" class="binfo-strategy-body"></p>
+
+          <div id="binfo-core-grid" class="binfo-core-grid"></div>
+
+          <div class="modal-section">
+            <div class="modal-label" data-i18n="binfo.effectsHeading">Community Effects &amp; Special Mechanics</div>
+            <div id="binfo-effects-grid" class="binfo-effects-grid"></div>
+          </div>
+
+          <!-- Guided Mode "Role & Strategy" (`ভূমিকা ও কৌশল`) Helper Box -->
+          <div id="binfo-strategy-box" class="binfo-strategy-box hidden">
+            <div class="binfo-strategy-title">
+              <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><rect x="3" y="3" width="10" height="10" fill="none" stroke="#f4c553" stroke-width="1.6"/><rect x="3" y="3" width="10" height="10" transform="rotate(45 8 8)" fill="none" stroke="#f4c553" stroke-width="1.6"/></svg>
+              <span data-i18n="binfo.strategyTitle">Role &amp; Strategy</span>
+            </div>
+            <p id="binfo-strategy-body" class="binfo-strategy-body"></p>
+          </div>
         </div>
 
         <!-- Placed Building Live Controls & Upgrades (visible when inspecting a placed structure on the map) -->
         <div id="binfo-placed-controls" class="binfo-placed-controls hidden">
-          <div id="binfo-volume-section" class="inspect-vol-section hidden">
-            <span class="modal-label" data-i18n="inspect.speakerVolume">Speaker Volume</span>
-            <div id="binfo-volume-options" class="option-row"></div>
+          <div id="binfo-live-actions-wrap" class="binfo-live-actions-wrap">
+            <div id="binfo-volume-section" class="inspect-vol-section hidden">
+              <span class="modal-label" data-i18n="inspect.speakerVolume">Speaker Volume</span>
+              <div id="binfo-volume-options" class="option-row"></div>
+            </div>
+
+            <div class="inspect-actions-row">
+              <button type="button" id="btn-binfo-rotate" class="pixel-btn">↻</button>
+              <button type="button" id="btn-binfo-pause" class="pixel-btn" data-i18n="inspect.pause">Pause Operations</button>
+              <button type="button" id="btn-binfo-demolish" class="pixel-btn pixel-btn-danger" data-i18n="inspect.demolish">Demolish</button>
+            </div>
           </div>
 
-          <div class="inspect-actions-row">
-            <button type="button" id="btn-binfo-rotate" class="pixel-btn">↻</button>
-            <button type="button" id="btn-binfo-pause" class="pixel-btn" data-i18n="inspect.pause">Pause Operations</button>
-            <button type="button" id="btn-binfo-demolish" class="pixel-btn pixel-btn-danger" data-i18n="inspect.demolish">Demolish</button>
-          </div>
-
-          <div class="inspect-upgrades-section">
-            <div class="modal-label" data-i18n="inspect.upgradesTitle">Facility Upgrades</div>
+          <div id="binfo-upgrades-pane" class="inspect-upgrades-section">
+            <div class="binfo-upgrades-header">
+              <div class="modal-label" data-i18n="inspect.upgradesTitle">Facility Upgrades</div>
+              <button type="button" id="btn-binfo-use-amanah" class="pixel-btn binfo-amanah-toggle hidden"></button>
+            </div>
+            <div id="binfo-fatigue-note" class="binfo-fatigue-note hidden"></div>
+            <div id="binfo-active-drive" class="binfo-active-drive hidden"></div>
             <div id="binfo-upgrades-list" class="inspect-upgrades-list"></div>
           </div>
         </div>
@@ -799,12 +864,39 @@
       </div>
     </div>
 
+    <!-- Khidmah Milestones (18 Halal Achievements) Modal -->
+    <div id="achievements-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="achievements-modal-title">
+      <div class="modal-card pixel-panel modal-wide modal-scroll">
+        <div class="modal-header-row">
+          <div class="option-row">
+            <h2 id="achievements-modal-title" data-i18n="ach.modalTitle">Khidmah Milestones</h2>
+            <span id="achievements-progress-pill" class="pill pill-gold">0 / 18</span>
+          </div>
+          <button type="button" id="btn-achievements-close" class="pixel-btn" data-i18n="menu.close">Close</button>
+        </div>
+        <p class="modal-note" data-i18n="ach.gatingNote">Earned exclusively in clean Campaign Scenarios (1–13) and Endless Khidmah. Disabled in Tutorial, Custom Scenarios, and [DEV TEST] sessions.</p>
+        <div id="achievements-list" class="achievements-grid"></div>
+      </div>
+    </div>
+
+    <!-- Non-Blocking Live Achievement Unlock Celebratory Top Toast -->
+    <div id="achievement-toast" class="pixel-panel achievement-toast hidden" role="status" aria-live="polite">
+      <span id="achievement-toast-icon" class="achievement-toast-icon" aria-hidden="true"></span>
+      <div class="achievement-toast-body">
+        <span class="achievement-toast-kicker" data-i18n="ach.unlockedToastKicker">Milestone Unlocked!</span>
+        <strong id="achievement-toast-title" class="achievement-toast-title"></strong>
+      </div>
+    </div>
+
     <!-- Secret Developer Testing Console (7-tap version badge within 4s — zero visible debug UI) -->
     <div id="dev-console-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="dev-console-title">
       <div class="modal-card pixel-panel dev-console-card">
         <div class="modal-header-row">
           <h2 id="dev-console-title" class="dev-console-title">Dev Console</h2>
           <button type="button" id="btn-dev-console-close" class="pixel-btn">✕</button>
+        </div>
+        <div id="dev-console-warning" class="dev-console-warning">
+          ⚠ ANTI-CHEAT NOTICE: Safe Diagnostics (/fps, /ledger, /hijri, /forecast, /pulse) never taint your run. Running any Testing Cheat marks the active session [DEV TEST] and disables Khidmah Milestones &amp; Hard Mode Gold Seals until you run /resettest and start a fresh scenario.
         </div>
         <div id="dev-console-output" class="dev-console-output" aria-live="polite"></div>
         <form id="dev-console-form" class="dev-console-form" autocomplete="off">

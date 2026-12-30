@@ -56,6 +56,27 @@ export function isRamadan(clock) {
   return clock?.month === RAMADAN_MONTH;
 }
 
+export function getDaysUntilMonthRollover(clock) {
+  const day = Math.max(1, Math.min(DAYS_PER_MONTH, Math.trunc(Number(clock?.day) || 1)));
+  return DAYS_PER_MONTH + 1 - day;
+}
+
+export function getDaysUntilJumuah(clock) {
+  const day = Math.max(1, Math.min(DAYS_PER_MONTH, Math.trunc(Number(clock?.day) || 1)));
+  return (JUMUAH_DAY - day + DAYS_PER_MONTH) % DAYS_PER_MONTH;
+}
+
+export function getDaysUntilRamadan(clock) {
+  if (isRamadan(clock)) return 0;
+  const month = Math.max(1, Math.min(MONTHS_PER_YEAR, Math.trunc(Number(clock?.month) || 1)));
+  const day = Math.max(1, Math.min(DAYS_PER_MONTH, Math.trunc(Number(clock?.day) || 1)));
+  const monthsAway =
+    month < RAMADAN_MONTH
+      ? RAMADAN_MONTH - month
+      : MONTHS_PER_YEAR - month + RAMADAN_MONTH;
+  return monthsAway * DAYS_PER_MONTH - (day - 1);
+}
+
 export function isNightPhase(clock) {
   return clock?.phase === DAY_PHASES.NIGHT;
 }

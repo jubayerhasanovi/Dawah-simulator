@@ -1516,6 +1516,7 @@ export class IsometricRenderer {
   }
 
   centerOnGrid(gx, gy) {
+    this._panTarget = null;
     const world = gridToWorld(gx, gy, this.resolutionMode);
     this.camera.x = world.x;
     this.camera.y = world.y + this.tileMetrics.halfH;
@@ -1527,6 +1528,45 @@ export class IsometricRenderer {
       this._pendingCenterOnVisible = false;
       this._pendingGridCenter = null;
     }
+  }
+
+  panToGrid(gx, gy) {
+    if (!this.ready || !this._measureHostViewport().visible) {
+      this.centerOnGrid(gx, gy);
+      return;
+    }
+    const world = gridToWorld(gx, gy, this.resolutionMode);
+    this._panTarget = {
+      x: world.x,
+      y: world.y + this.tileMetrics.halfH,
+    };
+  }
+
+  updatePanSmoothing(dtSec) {
+    if (!this._panTarget) return false;
+    const dx = this._panTarget.x - this.camera.x;
+    const dy = this._panTarget.y - this.camera.y;
+    if (Math.hypot(dx, dy) <= 1.2) {
+      this.camera.x = this._panTarget.x;
+      this.camera.y = this._panTarget.y;
+      this._panTarget = null;
+      this.clampCamera();
+      return false;
+    }
+    const t = Math.min(1, Math.max(0.08, 1 - Math.exp(-10.5 * Math.max(0.001, dtSec || 0.016))));
+    this.camera.x += dx * t;
+    this.camera.y += dy * t;
+    this.clampCamera();
+    return true;
+  }
+
+  getDiagnostics() {
+    return {
+      entitySprites: this._entitySprites ? this._entitySprites.size : 0,
+      terrainChunks: this._chunks ? this._chunks.size : 0,
+      waterSprites: this._animatedWaterEntries ? this._animatedWaterEntries.length : 0,
+      resolutionMode: this.resolutionMode,
+    };
   }
 
   centerCamera() {
@@ -1552,6 +1592,7 @@ export class IsometricRenderer {
   }
 
   panByScreen(dx, dy) {
+    this._panTarget = null;
     const effZoom = this.getEffectiveZoom();
     this.camera.x -= dx / effZoom;
     this.camera.y -= dy / effZoom;
@@ -3146,15 +3187,16 @@ export class IsometricRenderer {
     const mapW = scene.width;
     const mapH = scene.height;
     const isZoomEasing = this.updateZoomSmoothing(dtSec);
+    const isPanEasing = this.updatePanSmoothing(dtSec);
     const effZoom = this.getEffectiveZoom();
     const { tileW, tileH, halfW, halfH, scale } = this.tileMetrics;
     const waterFrame = Math.floor(this._waterClockSec / 0.7) % 2;
 
-    // Smooth focal-point camera transform while easing zoom; device-pixel snapped when settled
+    // Smooth focal-point camera transform while easing zoom/pan; device-pixel snapped when settled
     const rawTx = screenW / 2 - this.camera.x * effZoom;
     const rawTy = screenH / 2 - this.camera.y * effZoom;
-    const snapTx = isZoomEasing ? rawTx : Math.round(rawTx * dpr) / dpr;
-    const snapTy = isZoomEasing ? rawTy : Math.round(rawTy * dpr) / dpr;
+    const snapTx = isZoomEasing || isPanEasing ? rawTx : Math.round(rawTx * dpr) / dpr;
+    const snapTy = isZoomEasing || isPanEasing ? rawTy : Math.round(rawTy * dpr) / dpr;
     this.worldContainer.position.set(snapTx, snapTy);
     this.worldContainer.scale.set(effZoom);
 

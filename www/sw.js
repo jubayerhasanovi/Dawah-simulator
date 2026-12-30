@@ -4,7 +4,7 @@
  * for instant offline Android & PC play. Strictly zero audio assets.
  */
 
-const CACHE_NAME = 'icdt-pwa-v2.6.0';
+const CACHE_NAME = 'icdt-pwa-v2.7.0';
 
 const PRECACHE_ASSETS = [
   './',
@@ -18,6 +18,7 @@ const PRECACHE_ASSETS = [
   './assets/icon-512.png',
   './css/style.css',
   './vendor/pixi.min.js',
+  './js/achievements.js',
   './js/assets.js',
   './js/bank.js',
   './js/calendar.js',
@@ -40,6 +41,16 @@ const PRECACHE_ASSETS = [
   './data/buildings.json',
   './data/scenarios.json',
   './assets/sprites_manifest.json',
+  './assets/interiors/manifest.json',
+  './assets/interiors/corner_musalla_emerald_wood.webp',
+  './assets/interiors/corner_musalla_modern_teal.webp',
+  './assets/interiors/corner_musalla_terracotta_crimson.webp',
+  './assets/interiors/neighborhood_masjid_brick_emerald.webp',
+  './assets/interiors/neighborhood_masjid_sage_teal.webp',
+  './assets/interiors/neighborhood_masjid_terracotta_crimson.webp',
+  './assets/interiors/grand_masjid_marble_emerald.webp',
+  './assets/interiors/grand_masjid_marble_teal.webp',
+  './assets/interiors/grand_masjid_terracotta_crimson.webp',
   './assets/sprites_hd/bd_biryani_hotel_strip.png',
   './assets/sprites_hd/bd_botgach_chattar_strip.png',
   './assets/sprites_hd/bd_kacha_bazar_strip.png',

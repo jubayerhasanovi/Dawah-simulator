@@ -1,0 +1,185 @@
+{
+  "pack_name": "dawah-masjid-interiors",
+  "version": "1.0.0",
+  "target_runtime_dir": "www/assets/interiors",
+  "format": "webp",
+  "resolution": {
+    "width": 800,
+    "height": 450,
+    "aspect_ratio": "16:9"
+  },
+  "policy": {
+    "zero_tasweer": true,
+    "selection_mode": "random_on_placement_persisted_per_instance",
+    "lazy_load_in_modal_only": true,
+    "load_into_pixi_vram": false
+  },
+  "stats": {
+    "total_images": 9,
+    "original_total_bytes": 10043857,
+    "optimized_total_bytes": 617278,
+    "savings_percent": 93.85
+  },
+  "buildings": {
+    "corner_musalla": {
+      "display_name": "Corner Musalla",
+      "display_name_bn": "পাড়ার মুসাল্লা",
+      "building_aliases": [
+        "corner_musalla",
+        "cornerMusalla",
+        "musalla",
+        "small_musalla"
+      ],
+      "variant_count": 3,
+      "variants": [
+        {
+          "index": 0,
+          "id": "corner_musalla_emerald_wood",
+          "file": "images/corner_musalla_emerald_wood.webp",
+          "runtime_path": "assets/interiors/corner_musalla_emerald_wood.webp",
+          "theme": "Emerald & Warm Timber",
+          "theme_bn": "সবুজ ও কাঠের কারুকাজ",
+          "accent_hex": "#2E7D5B",
+          "width": 800,
+          "height": 450,
+          "bytes": 51828,
+          "sha256_12": "ad958d349c16"
+        },
+        {
+          "index": 1,
+          "id": "corner_musalla_modern_teal",
+          "file": "images/corner_musalla_modern_teal.webp",
+          "runtime_path": "assets/interiors/corner_musalla_modern_teal.webp",
+          "theme": "Sunlit Cream & Teal",
+          "theme_bn": "আলোময় ক্রিম ও টিল",
+          "accent_hex": "#2A7B88",
+          "width": 800,
+          "height": 450,
+          "bytes": 50570,
+          "sha256_12": "6b4ee1cb4f3f"
+        },
+        {
+          "index": 2,
+          "id": "corner_musalla_terracotta_crimson",
+          "file": "images/corner_musalla_terracotta_crimson.webp",
+          "runtime_path": "assets/interiors/corner_musalla_terracotta_crimson.webp",
+          "theme": "Heritage Brick & Crimson",
+          "theme_bn": "ঐতিহ্যবাহী ইট ও লাল গালিচা",
+          "accent_hex": "#9E3B33",
+          "width": 800,
+          "height": 450,
+          "bytes": 73708,
+          "sha256_12": "721685a4e2a7"
+        }
+      ]
+    },
+    "neighborhood_masjid": {
+      "display_name": "Neighborhood Masjid",
+      "display_name_bn": "মহল্লা মসজিদ",
+      "building_aliases": [
+        "neighborhood_masjid",
+        "neighborhoodMasjid",
+        "local_masjid",
+        "localMasjid",
+        "masjid",
+        "community_masjid"
+      ],
+      "variant_count": 3,
+      "variants": [
+        {
+          "index": 0,
+          "id": "neighborhood_masjid_brick_emerald",
+          "file": "images/neighborhood_masjid_brick_emerald.webp",
+          "runtime_path": "assets/interiors/neighborhood_masjid_brick_emerald.webp",
+          "theme": "Pillared Hall & Emerald",
+          "theme_bn": "স্তম্ভযুক্ত হল ও সবুজ গালিচা",
+          "accent_hex": "#2C7A57",
+          "width": 800,
+          "height": 450,
+          "bytes": 65028,
+          "sha256_12": "696755b9f39a"
+        },
+        {
+          "index": 1,
+          "id": "neighborhood_masjid_sage_teal",
+          "file": "images/neighborhood_masjid_sage_teal.webp",
+          "runtime_path": "assets/interiors/neighborhood_masjid_sage_teal.webp",
+          "theme": "Riverside Sage & Teal",
+          "theme_bn": "সবুজ প্রান্তর ও টিল গালিচা",
+          "accent_hex": "#3B8C82",
+          "width": 800,
+          "height": 450,
+          "bytes": 64272,
+          "sha256_12": "5c7caa417968"
+        },
+        {
+          "index": 2,
+          "id": "neighborhood_masjid_terracotta_crimson",
+          "file": "images/neighborhood_masjid_terracotta_crimson.webp",
+          "runtime_path": "assets/interiors/neighborhood_masjid_terracotta_crimson.webp",
+          "theme": "Terracotta Brick & Crimson",
+          "theme_bn": "লাল ইট ও মেরুন গালিচা",
+          "accent_hex": "#9C3A32",
+          "width": 800,
+          "height": 450,
+          "bytes": 66566,
+          "sha256_12": "7d2accd33504"
+        }
+      ]
+    },
+    "grand_jame_masjid": {
+      "display_name": "Grand Jame Masjid",
+      "display_name_bn": "গ্র্যান্ড জামে মসজিদ",
+      "building_aliases": [
+        "grand_jame_masjid",
+        "grandJameMasjid",
+        "grand_masjid",
+        "grandMasjid",
+        "jame_masjid",
+        "jameMasjid"
+      ],
+      "variant_count": 3,
+      "variants": [
+        {
+          "index": 0,
+          "id": "grand_masjid_marble_emerald",
+          "file": "images/grand_masjid_marble_emerald.webp",
+          "runtime_path": "assets/interiors/grand_masjid_marble_emerald.webp",
+          "theme": "Grand Dome & Emerald",
+          "theme_bn": "মহাগম্বুজ ও সবুজ গালিচা",
+          "accent_hex": "#277454",
+          "width": 800,
+          "height": 450,
+          "bytes": 82436,
+          "sha256_12": "68349f116bd5"
+        },
+        {
+          "index": 1,
+          "id": "grand_masjid_marble_teal",
+          "file": "images/grand_masjid_marble_teal.webp",
+          "runtime_path": "assets/interiors/grand_masjid_marble_teal.webp",
+          "theme": "Sunlit Marble & Turquoise",
+          "theme_bn": "মার্বেল ও ফিরোজা গালিচা",
+          "accent_hex": "#2E838F",
+          "width": 800,
+          "height": 450,
+          "bytes": 86576,
+          "sha256_12": "02d2ca4f6310"
+        },
+        {
+          "index": 2,
+          "id": "grand_masjid_terracotta_crimson",
+          "file": "images/grand_masjid_terracotta_crimson.webp",
+          "runtime_path": "assets/interiors/grand_masjid_terracotta_crimson.webp",
+          "theme": "Imperial Brick & Crimson",
+          "theme_bn": "ঐতিহ্যবাহী গম্বুজ ও লাল গালিচা",
+          "accent_hex": "#8F322B",
+          "width": 800,
+          "height": 450,
+          "bytes": 76294,
+          "sha256_12": "c784e24018f7"
+        }
+      ]
+    }
+  }
+}

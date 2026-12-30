@@ -3,11 +3,12 @@ node_modules/
 .venv/
 
 # Raw sprite archive ZIPs, uncropped root upload icons & compiled Android binaries
-/*.zip
+*.zip
 /*.jpg
 /*.jpeg
 /*.JPG
 /*.JPEG
+masjid-interiors-pack/
 releases/
 *.apk
 *.aab

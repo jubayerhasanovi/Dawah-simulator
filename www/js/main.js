@@ -18,6 +18,7 @@ import * as simulation from './simulation.js';
 import * as bankMod from './bank.js';
 import * as scenarios from './scenarios.js';
 import * as storage from './storage.js';
+import * as achievements from './achievements.js';
 import { IsometricRenderer } from './renderer.js';
 import { InputController } from './input.js';
 import { GameUI } from './ui.js';
@@ -54,6 +55,9 @@ let lastMetMilestoneCount = 0;
 let rafId = 0;
 let lastFrameMs = 0;
 let lastCountdownUpdateMs = 0;
+let fpsFrameCount = 0;
+let fpsWindowStartMs = 0;
+let currentFpsEstimate = 60;
 
 function getUIContext() {
   const saved = storage.loadActiveGame();
@@ -130,6 +134,35 @@ function setTileInfoText(text, opts = {}) {
   }
   const el = document.getElementById('tile-info-text') || document.getElementById('tile-info-bar');
   if (el) el.textContent = text || '';
+}
+
+function checkAndAwardAchievements({ isVictory = false } = {}) {
+  if (!currentScenario || !sim || !clock || !scene) return [];
+  const newlyUnlocked = achievements.evaluateAchievements({
+    scenarioDef: currentScenario,
+    scene,
+    simState: sim.getState(),
+    clockState: clock.getState(),
+    progression,
+    isVictory,
+    endlessContinued,
+    testingFromEditor,
+  });
+  if (newlyUnlocked.length > 0) {
+    progression = storage.unlockAchievements(newlyUnlocked);
+    sfx.play('complete');
+    if (appSettings.hapticsEnabled !== false) {
+      try {
+        globalThis.navigator?.vibrate?.(35);
+      } catch {
+        // Ignore unsupported vibration API
+      }
+    }
+    if (ui) {
+      ui.enqueueAchievementToasts(newlyUnlocked, getUIContext());
+    }
+  }
+  return newlyUnlocked;
 }
 
 function persistActiveGame() {
@@ -227,9 +260,14 @@ function startScenarioSession(scenarioId, savedSnapshot = null, difficultyOverri
 
   scene = scenarios.buildScenarioScene(sc.id);
 
+  const isRealCampaign = scenarios.CAMPAIGN_SCENARIO_IDS.includes(sc.id) && !sc.isCustom;
+
   if (savedSnapshot && savedSnapshot.scenarioId === sc.id) {
     clock = new calendar.GameClock(savedSnapshot.clock || { speed: config.SPEED_NORMAL });
     sim = new simulation.SimulationEngine(savedSnapshot.sim || {});
+    if (isRealCampaign && savedSnapshot.sim?.difficultyLocked === undefined) {
+      sim.getState().difficultyLocked = true;
+    }
     bank = new bankMod.IslamiBank(savedSnapshot.bank || {});
     bank.configureScenario(sc.bank);
 
@@ -281,19 +319,32 @@ function startScenarioSession(scenarioId, savedSnapshot = null, difficultyOverri
     scenarios.syncProgressiveUnlocks(sc, sim.getState());
   } else {
     const st = sc.startingStats;
+    const chosenDiff = simulation.normalizeDifficultyMode(difficultyOverride || appSettings.difficulty);
+    const startingFunds =
+      chosenDiff === config.DIFFICULTY_MODES.HARD && !sc.isTutorial
+        ? Math.round((st.funds || 9000) * config.HARD_MODE_STARTING_FUNDS_MULT)
+        : st.funds;
     clock = new calendar.GameClock({
       month: sc.startingMonth || 1,
       speed: config.SPEED_NORMAL,
     });
     sim = new simulation.SimulationEngine({
-      funds: st.funds,
+      funds: startingFunds,
+      amanahPool: 0,
       popularity: 0,
       ikhlas: st.ikhlas,
       cityTrust: st.trust,
       oldMuslims: st.oldMuslims,
       newMuslims: st.newMuslims,
       targetOldMuslimBenchmark: st.targetOldMuslimBenchmark,
-      difficulty: appSettings.difficulty,
+      difficulty: sc.isTutorial ? config.DIFFICULTY_MODES.GUIDED : chosenDiff,
+      difficultyLocked: isRealCampaign,
+      buildFastActive: Boolean(scenarios.isBuildFastActive()),
+      devCheatTainted: Boolean(
+        scenarios.isDevUnlockActive() ||
+          scenarios.isNoLimitActive() ||
+          scenarios.isBuildFastActive()
+      ),
       scenarioRules: sc.rules || {},
     });
     sim.getState().unlockedBuildingIds = scenarios.computeUnlockedBuildingIds(sc, sim.getState());
@@ -437,7 +488,11 @@ function anchorPreviewAt(gx, gy) {
       : placement.computeAutoFacing(scene, gx, gy, def.size);
 
   const validation = placement.validatePlacement(scene, def, gx, gy, getValidationOptions());
-  pendingPlacement = { def, gx, gy, facing, validation };
+  const customName =
+    pendingPlacement && pendingPlacement.def?.id === def.id
+      ? pendingPlacement.customName || null
+      : null;
+  pendingPlacement = { def, gx, gy, facing, validation, customName };
   scene.placementPreview = {
     gx,
     gy,
@@ -464,10 +519,32 @@ function anchorPreviewAt(gx, gy) {
   }
 }
 
-function finalizePlacement({ def, gx, gy, facing, durationDays = null, speakerVolume = 'balanced' }) {
+function finalizePlacement({
+  def,
+  gx,
+  gy,
+  facing,
+  durationDays = null,
+  speakerVolume = 'balanced',
+  customName = null,
+}) {
   if (bank && bank.isFrozen()) {
     setTileInfoText(i18n.t('bank.frozenNote'));
     return;
+  }
+
+  // Capture whether placement clears a natural landscape tile before placeBuilding overwrites it
+  let touchesNaturalTile = false;
+  if (scene?.tiles) {
+    const sz = def.size || 1;
+    for (let dy = 0; dy < sz; dy++) {
+      for (let dx = 0; dx < sz; dx++) {
+        const tile = scene.tiles[gy + dy]?.[gx + dx];
+        if (tile && tile.occupiedBy && config.isNatureLandscapeEntity(tile.occupiedBy)) {
+          touchesNaturalTile = true;
+        }
+      }
+    }
   }
 
   const result = placement.placeBuilding(scene, def, gx, gy, {
@@ -475,6 +552,7 @@ function finalizePlacement({ def, gx, gy, facing, durationDays = null, speakerVo
     facing,
     durationDays,
     speakerVolume,
+    customName,
   });
 
   if (!result.ok) {
@@ -505,8 +583,35 @@ function finalizePlacement({ def, gx, gy, facing, durationDays = null, speakerVo
     s.unlimitedFunds || scenarios.isEndlessNoLimit(currentScenario)
   );
   if (!hasUnlimitedFunds) {
-    s.funds = Math.round((s.funds - result.building.upfrontPaid) * 100) / 100;
+    // Enforce central ring-fenced ledger: amanahPool is HARD-BLOCKED from new buildings & commercial Waqf
+    const purpose =
+      def.category === 'waqf'
+        ? simulation.LEDGER_PURPOSES.COMMERCIAL_WAQF
+        : simulation.LEDGER_PURPOSES.NEW_BUILDING;
+    simulation.spendFromLedger(s, result.building.upfrontPaid, purpose, {
+      preferAmanah: false,
+      allowAmanah: false,
+      allowWaqf: true,
+    });
   }
+
+  // Intentional Neglect check: building commercial Waqf while any mosque has unpaid Hadiya arrears drops Ikhlas
+  const neglect = simulation.applyIntentionalNeglectIfCommercialWhileArrears(scene, s, def);
+
+  s.buildingsPlacedCount = (s.buildingsPlacedCount || 0) + 1;
+  if (touchesNaturalTile) {
+    s.clearedNatureTile = true;
+  }
+  s.minWaqfReached = Math.min(s.minWaqfReached ?? s.funds, s.funds);
+
+  if (s.buildFastActive) {
+    result.building.isConstructing = false;
+    result.building.isConstructed = true;
+    result.building.constructionDaysLeft = 0;
+    result.building.constructionDaysRemaining = 0;
+    result.building.frameIndex = null;
+  }
+
   s.rates = simulation.computeDailyRates(scene, s, clock.getState());
   scene.selectedStructure = result.building;
   calendar.syncSceneFrames(scene, clock.getState());
@@ -524,7 +629,17 @@ function finalizePlacement({ def, gx, gy, facing, durationDays = null, speakerVo
     }
   }
 
-  if (result.building.isTemporaryEvent) {
+  if (neglect.triggered && neglect.mosque) {
+    const mDef = placement.getBuildingDef(neglect.mosque.defId || neglect.mosque.spriteKey);
+    const mName = neglect.mosque.customName || (mDef ? i18n.t(`buildings.${mDef.id}.name`) : 'Masjid');
+    setTileInfoText(
+      i18n.t('hadiya.neglectToast', {
+        name: mName,
+        drop: i18n.formatNumber(neglect.ikhlasDrop),
+      }),
+      { autoDismissMs: 8500, targetBuilding: neglect.mosque }
+    );
+  } else if (result.building.isTemporaryEvent) {
     setTileInfoText(
       i18n.t('sandbox.eventBuiltToast', {
         name: i18n.t(`buildings.${def.id}.name`),
@@ -598,11 +713,15 @@ function handleHalfDayTransition(transition) {
   if (renderer) {
     for (const c of summary.completedConstructions) {
       renderer.triggerCompletionGleam(c);
+      const isMasjid = config.isPrayerSpaceId(c.defId || c.spriteKey);
+      const mName = isMasjid
+        ? c.customName || i18n.t(`buildings.${c.defId || c.spriteKey}.name`)
+        : null;
       renderer.addFloatingPopup({
         gx: c.gx,
         gy: c.gy,
         size: c.size,
-        text: i18n.t('popup.constructionDone'),
+        text: mName ? `[${mName}] ${i18n.t('popup.constructionDone')}` : i18n.t('popup.constructionDone'),
         color: '#7cd8ff',
       });
     }
@@ -615,6 +734,70 @@ function handleHalfDayTransition(transition) {
         text: i18n.formatMoney(Math.round(summary.deltaFunds), { showSign: true }),
         color: '#f4c553',
       });
+    }
+    if ((summary.deltaAmanah || 0) >= 8) {
+      const mb = playerBuildings.find((pb) => config.isPrayerSpaceId(pb.defId || pb.spriteKey));
+      if (mb) {
+        renderer.addFloatingPopup({
+          gx: mb.gx,
+          gy: mb.gy,
+          size: mb.size,
+          text: `${i18n.formatMoney(Math.round(summary.deltaAmanah), { showSign: true })} ${i18n.t('hud.micro.amanah')}`,
+          color: '#7cd8ff',
+        });
+      }
+    }
+  }
+
+  // Mosque-named notifications (Upgrade Drives, Monthly Hadiya Arrears/Settlement, Jumu'ah Congregation)
+  if (Array.isArray(summary.completedUpgradeDrives) && summary.completedUpgradeDrives.length > 0) {
+    sfx.play('complete');
+    const first = summary.completedUpgradeDrives[0];
+    const b = first.building;
+    const def = placement.getBuildingDef(b.defId || b.spriteKey);
+    const upg = (def?.upgrades || []).find((u) => u.id === first.upgradeId);
+    const bName = b.customName || (def ? i18n.t(`buildings.${def.id}.name`) : 'Masjid');
+    const uName = upg && def ? i18n.t(`buildings.${def.id}.${upg.i18nSlot}.name`) : first.upgradeId;
+    if (renderer) renderer.triggerCompletionGleam(b);
+    setTileInfoText(
+      i18n.t('upgrade.driveDoneToast', { name: bName, upgrade: uName }),
+      { autoDismissMs: 8000, targetBuilding: b }
+    );
+  } else if (summary.monthlyHadiyaReport?.arrearsMosques?.length > 0) {
+    const firstArr = summary.monthlyHadiyaReport.arrearsMosques[0];
+    const b = firstArr.building;
+    const def = placement.getBuildingDef(b.defId || b.spriteKey);
+    const bName = b.customName || (def ? i18n.t(`buildings.${def.id}.name`) : 'Masjid');
+    setTileInfoText(
+      i18n.t('hadiya.pendingToast', {
+        name: bName,
+        amount: i18n.formatMoney(firstArr.arrearsTotal),
+      }),
+      { autoDismissMs: 8500, targetBuilding: b }
+    );
+  } else if (Array.isArray(summary.settledArrearsMosques) && summary.settledArrearsMosques.length > 0) {
+    const b = summary.settledArrearsMosques[0];
+    const def = placement.getBuildingDef(b.defId || b.spriteKey);
+    const bName = b.customName || (def ? i18n.t(`buildings.${def.id}.name`) : 'Masjid');
+    setTileInfoText(
+      i18n.t('hadiya.settledToast', { name: bName }),
+      { autoDismissMs: 7000, targetBuilding: b }
+    );
+  } else if (transition.type === 'night_to_morning' && calendar.isJumuah(cState)) {
+    const activeMosques = playerBuildings.filter(
+      (pb) => !pb.isConstructing && !pb.isPaused && config.isPrayerSpaceId(pb.defId || pb.spriteKey)
+    );
+    if (activeMosques.length > 0) {
+      const leadMosque =
+        activeMosques.find((m) => (m.defId || m.spriteKey) === 'grand_masjid') ||
+        activeMosques.find((m) => (m.defId || m.spriteKey) === 'neighborhood_masjid') ||
+        activeMosques[0];
+      const def = placement.getBuildingDef(leadMosque.defId || leadMosque.spriteKey);
+      const bName = leadMosque.customName || (def ? i18n.t(`buildings.${def.id}.name`) : 'Masjid');
+      setTileInfoText(
+        i18n.t('hadiya.jumuahNoticeToast', { name: bName }),
+        { autoDismissMs: 6500, targetBuilding: leadMosque }
+      );
     }
   }
   for (const ev of summary.expiredEvents) {
@@ -640,7 +823,8 @@ function handleHalfDayTransition(transition) {
   const shortfall = bank.checkFundsShortfall(s);
   if (shortfall.action === 'open_emergency_modal') {
     clock.setSpeed(config.SPEED_PAUSED);
-    refreshValidHighlights();
+    checkAndAwardAchievements({ isVictory: false });
+  refreshValidHighlights();
     const ctx = getUIContext();
     ui.refreshAllVisible(ctx);
     persistActiveGame();
@@ -669,11 +853,31 @@ function handleHalfDayTransition(transition) {
     clock.setSpeed(config.SPEED_PAUSED);
     if (outcome.status === 'victory') {
       haptics.victory();
-      if (!currentScenario.isCustom) {
-        progression = storage.markScenarioCompleted(currentScenario.id);
+      const isRealCampaign =
+        !currentScenario.isCustom &&
+        scenarios.CAMPAIGN_SCENARIO_IDS.includes(currentScenario.id);
+      const earnedGoldSeal = Boolean(
+        isRealCampaign &&
+          s.difficulty === config.DIFFICULTY_MODES.HARD &&
+          s.difficultyLocked &&
+          !s.devCheatTainted &&
+          !testingFromEditor
+      );
+      outcome.earnedGoldSeal = earnedGoldSeal;
+      if (!currentScenario.isCustom && !s.devCheatTainted && !testingFromEditor) {
+        progression = storage.markScenarioCompleted(currentScenario.id, {
+          awardGoldSeal: earnedGoldSeal,
+        });
+      } else if (!currentScenario.isCustom && !testingFromEditor) {
+        // Dev-tainted runs still NEVER earn Gold Seals (nor achievements)
+        progression = storage.markScenarioCompleted(currentScenario.id, {
+          awardGoldSeal: false,
+        });
       }
+      checkAndAwardAchievements({ isVictory: true });
     }
-    refreshValidHighlights();
+    checkAndAwardAchievements({ isVictory: false });
+  refreshValidHighlights();
     const ctx = getUIContext();
     ui.refreshAllVisible(ctx);
     if (!testingFromEditor) persistActiveGame();
@@ -699,6 +903,7 @@ function handleHalfDayTransition(transition) {
     }
   }
 
+  checkAndAwardAchievements({ isVictory: false });
   refreshValidHighlights();
   ui.refreshAllVisible(getUIContext());
   if (tutorial) {
@@ -743,9 +948,18 @@ function startRenderLoop() {
         tutorial.updateFrame(nowMs);
       }
 
+      fpsFrameCount += 1;
+      if (!fpsWindowStartMs) fpsWindowStartMs = nowMs;
+      if (nowMs - fpsWindowStartMs >= 400) {
+        currentFpsEstimate = Math.round((fpsFrameCount * 1000) / Math.max(1, nowMs - fpsWindowStartMs));
+        fpsFrameCount = 0;
+        fpsWindowStartMs = nowMs;
+      }
+
       if (nowMs - lastCountdownUpdateMs >= 250) {
         lastCountdownUpdateMs = nowMs;
         ui.updateClockTick(clock.getState());
+        ui.updateFpsDiagnostic?.(currentFpsEstimate, renderer.getDiagnostics?.());
       }
     }
 
@@ -961,7 +1175,8 @@ async function boot() {
       },
       onRestartScenario: () => {
         if (!currentScenario) return;
-        startScenarioSession(currentScenario.id, null);
+        const lockedDiff = sim ? sim.getState().difficulty : appSettings.difficulty;
+        startScenarioSession(currentScenario.id, null, lockedDiff);
         persistActiveGame();
       },
       onQuitToMainMenu: () => {
@@ -1013,9 +1228,10 @@ async function boot() {
           tutorial.refresh(scene);
         }
       },
-      onDevUnlockChange: () => {
+      onDevUnlockChange: (enabled) => {
         if (sim && currentScenario) {
           const s = sim.getState();
+          if (enabled) s.devCheatTainted = true;
           s.unlimitedFunds = scenarios.isEndlessNoLimit(currentScenario);
           s.unlockedBuildingIds = scenarios.computeUnlockedBuildingIds(
             currentScenario,
@@ -1025,14 +1241,139 @@ async function boot() {
         refreshValidHighlights();
         ui.refreshAllVisible(getUIContext());
       },
+      onDevCheatAction: (action) => {
+        if (!action) return { ok: false };
+        if (action.type === 'resettest') {
+          scenarios.setDevUnlockActive(false);
+          scenarios.setNoLimitActive(false);
+          scenarios.setBuildFastActive(false);
+          if (sim && currentScenario) {
+            const s = sim.getState();
+            s.buildFastActive = false;
+            s.unlimitedFunds = false;
+            s.unlockedBuildingIds = scenarios.computeUnlockedBuildingIds(currentScenario, s);
+            if (scene && clock) {
+              s.rates = simulation.computeDailyRates(scene, s, clock.getState());
+            }
+          }
+          refreshValidHighlights();
+          ui.refreshAllVisible(getUIContext());
+          return { ok: true };
+        }
+
+        if (!sim || !clock || !scene) {
+          if (action.type === 'buildfast') {
+            const next = scenarios.setBuildFastActive(!scenarios.isBuildFastActive());
+            return { ok: true, buildFastActive: next, activeRun: false };
+          }
+          return { ok: false, reason: 'no_active_run' };
+        }
+
+        const s = sim.getState();
+        s.devCheatTainted = true;
+
+        switch (action.type) {
+          case 'waqf': {
+            const amt = Number(action.amount);
+            s.funds = Math.max(0, Math.round(((s.funds || 0) + amt) * 100) / 100);
+            simulation.settlePendingHadiyaArrears(scene, s);
+            break;
+          }
+          case 'amanah': {
+            const amt = Number(action.amount);
+            s.amanahPool = Math.max(0, Math.round(((s.amanahPool || 0) + amt) * 100) / 100);
+            simulation.settlePendingHadiyaArrears(scene, s);
+            break;
+          }
+          case 'jumuah': {
+            clock.state.day = config.JUMUAH_DAY;
+            clock.state.phase = config.DAY_PHASES.MORNING;
+            clock.state.phaseElapsedSec = 0;
+            break;
+          }
+          case 'ramadan': {
+            const enteringRamadan = clock.state.month !== config.RAMADAN_MONTH;
+            clock.state.month = enteringRamadan ? config.RAMADAN_MONTH : 10;
+            clock.state.day = 1;
+            clock.state.phase = config.DAY_PHASES.MORNING;
+            clock.state.phaseElapsedSec = 0;
+            if (enteringRamadan) {
+              s.activeSeasonalEvent = null;
+            }
+            break;
+          }
+          case 'storm': {
+            sim.triggerSeasonalEvent(simulation.SEASONAL_EVENT_TYPES.MONSOON_WINTER, 3.0, 'monsoon');
+            s.activeStormStartTrust = s.cityTrust;
+            s.activeStormLostTrust = false;
+            break;
+          }
+          case 'clear_weather': {
+            s.activeSeasonalEvent = null;
+            s.activeStormStartTrust = null;
+            s.activeStormLostTrust = false;
+            break;
+          }
+          case 'buildfast': {
+            const nextFast = !Boolean(s.buildFastActive || scenarios.isBuildFastActive());
+            scenarios.setBuildFastActive(nextFast);
+            s.buildFastActive = nextFast;
+            if (nextFast) {
+              for (const b of scene.structures || []) {
+                if (!b.isPlayer) continue;
+                if (b.isConstructing || (b.constructionDaysLeft ?? 0) > 0) {
+                  b.isConstructing = false;
+                  b.isConstructed = true;
+                  b.constructionDaysLeft = 0;
+                  b.constructionDaysRemaining = 0;
+                  b.frameIndex = null;
+                }
+                if (b.activeUpgradeDrive) {
+                  if (!Array.isArray(b.upgradesPurchased)) b.upgradesPurchased = [];
+                  if (!b.upgradesPurchased.includes(b.activeUpgradeDrive.upgradeId)) {
+                    b.upgradesPurchased.push(b.activeUpgradeDrive.upgradeId);
+                  }
+                  b.activeUpgradeDrive = null;
+                }
+              }
+            }
+            break;
+          }
+          default:
+            break;
+        }
+
+        s.rates = simulation.computeDailyRates(scene, s, clock.getState());
+        calendar.syncSceneFrames(scene, clock.getState());
+        syncAmbientRain();
+        refreshValidHighlights();
+        persistActiveGame();
+        ui.refreshAllVisible(getUIContext());
+        return { ok: true, simState: s, clockState: clock.getState() };
+      },
       onLanguageChange: (forcedLang = null) => {
         const nextLang = forcedLang ? i18n.setLanguage(forcedLang) : i18n.toggleLanguage();
         appSettings = storage.saveSettings({ language: nextLang });
         ui.refreshAllVisible(getUIContext());
       },
       onDifficultyChange: (diff) => {
-        appSettings = storage.saveSettings({ difficulty: diff });
-        if (sim) sim.setDifficulty(diff);
+        const norm = simulation.normalizeDifficultyMode(diff);
+        // Only allow mid-run difficulty switching on Main Menu or in Endless Khidmah
+        const isLockedRun =
+          !onMainMenu &&
+          currentScenario &&
+          !currentScenario.isEndless &&
+          Boolean(sim?.getState()?.difficultyLocked);
+        if (isLockedRun) {
+          appSettings = storage.saveSettings({ difficulty: norm });
+          ui.refreshAllVisible(getUIContext());
+          return;
+        }
+        appSettings = storage.saveSettings({ difficulty: norm });
+        if (sim) sim.setDifficulty(norm, { force: Boolean(currentScenario?.isEndless) });
+        if (sim && scene && clock) {
+          sim.getState().rates = simulation.computeDailyRates(scene, sim.getState(), clock.getState());
+        }
         ui.refreshAllVisible(getUIContext());
       },
       onControlModeChange: (mode) => {
@@ -1121,7 +1462,8 @@ async function boot() {
         scene.placementPreview = null;
         ui.closeInspectSheet();
         ui.closeBuildingInfoModal?.();
-        refreshValidHighlights();
+        checkAndAwardAchievements({ isVictory: false });
+  refreshValidHighlights();
 
         // Snap directly to guided tutorial lot if Scenario 0 tutorial recommends one; otherwise nearest viewport center
         const tutHintSpot = tutorial?.getRecommendedPlacementForCatalog?.(id);
@@ -1197,38 +1539,114 @@ async function boot() {
         ui.updateHud(ctx);
         ui.renderInspectSheet(b, ctx);
       },
-      onPurchaseUpgrade: (b, upgradeId) => {
+      onPurchaseUpgrade: (b, upgradeId, opts = {}) => {
         const s = sim.getState();
+        const cState = clock.getState();
         const res = placement.purchaseUpgrade(b, upgradeId, s, {
           bankFrozen: bank.isFrozen(),
+          mode: opts.mode || config.UPGRADE_FUNDING_MODES.WAQF_100,
+          useAmanah: Boolean(opts.useAmanah),
+          scene,
+          clockState: cState,
+        });
+        if (!res.ok) {
+          sfx.play('invalid');
+          return;
+        }
+        sfx.play(res.completed ? 'complete' : 'paper');
+        s.rates = simulation.computeDailyRates(scene, s, cState);
+        if (renderer && !s.unlimitedFunds && (res.upfrontPaid || 0) > 0) {
+          renderer.addFloatingPopup({
+            gx: b.gx,
+            gy: b.gy,
+            size: b.size,
+            text: i18n.formatMoney(-res.upfrontPaid),
+            color: '#ffd86b',
+          });
+        }
+        if (res.completed && config.isPrayerSpaceId(b.defId || b.spriteKey)) {
+          const def = placement.getBuildingDef(b.defId || b.spriteKey);
+          const bName = b.customName || (def ? i18n.t(`buildings.${def.id}.name`) : 'Masjid');
+          const uName = res.upgrade && def ? i18n.t(`buildings.${def.id}.${res.upgrade.i18nSlot}.name`) : upgradeId;
+          setTileInfoText(
+            i18n.t('upgrade.installedToast', { name: bName, upgrade: uName }),
+            { autoDismissMs: 6500, targetBuilding: b }
+          );
+        } else if (!res.completed && res.triggeredFatigue) {
+          setTileInfoText(i18n.t('upgrade.fatigueToast'), {
+            autoDismissMs: 7500,
+            targetBuilding: b,
+          });
+        }
+        persistActiveGame();
+        checkAndAwardAchievements({ isVictory: false });
+        const ctx = getUIContext();
+        ui.updateHud(ctx);
+        ui.renderInspectSheet(b, ctx);
+      },
+      onTopOffUpgradeDrive: (b) => {
+        if (!b || !b.isPlayer) return;
+        const s = sim.getState();
+        const cState = clock.getState();
+        const res = placement.topOffUpgradeDrive(b, s, {
+          bankFrozen: bank.isFrozen(),
+          clockState: cState,
         });
         if (!res.ok) {
           sfx.play('invalid');
           return;
         }
         sfx.play('complete');
-        s.rates = simulation.computeDailyRates(scene, s, clock.getState());
-        if (renderer && !s.unlimitedFunds) {
-          renderer.addFloatingPopup({
-            gx: b.gx,
-            gy: b.gy,
-            size: b.size,
-            text: i18n.formatMoney(-res.cost),
-            color: '#ffd86b',
-          });
+        s.rates = simulation.computeDailyRates(scene, s, cState);
+        if (renderer) {
+          renderer.triggerCompletionGleam(b);
+          if (!s.unlimitedFunds && res.paid > 0) {
+            renderer.addFloatingPopup({
+              gx: b.gx,
+              gy: b.gy,
+              size: b.size,
+              text: i18n.formatMoney(-res.paid),
+              color: '#ffd86b',
+            });
+          }
         }
-        const ctx = getUIContext();
-        ui.updateHud(ctx);
-        ui.renderInspectSheet(b, ctx);
+        const def = placement.getBuildingDef(b.defId || b.spriteKey);
+        const bName = b.customName || (def ? i18n.t(`buildings.${def.id}.name`) : 'Masjid');
+        const uName = res.upgrade && def ? i18n.t(`buildings.${def.id}.${res.upgrade.i18nSlot}.name`) : '';
+        setTileInfoText(
+          i18n.t('upgrade.installedToast', { name: bName, upgrade: uName }),
+          { autoDismissMs: 6500, targetBuilding: b }
+        );
+        persistActiveGame();
+        checkAndAwardAchievements({ isVictory: false });
+        ui.refreshAllVisible(getUIContext());
+      },
+      onRenameMasjid: (b, newName) => {
+        if (!b || !b.isPlayer) return;
+        placement.setMasjidCustomName(b, newName);
+        persistActiveGame();
+        ui.refreshAllVisible(getUIContext());
+      },
+      onSetMasjidHadiyaTier: (b, tier) => {
+        if (!b || !b.isPlayer) return;
+        placement.setMasjidHadiyaTier(b, tier);
+        const s = sim.getState();
+        s.rates = simulation.computeDailyRates(scene, s, clock.getState());
+        persistActiveGame();
+        ui.refreshAllVisible(getUIContext());
       },
       onDemolishBuilding: (b) => {
         if (!b || !b.isPlayer) return;
         sfx.play('demolish');
         const salvage = placement.computeDemolishSalvage(b);
+        if (config.isNatureLandscapeEntity(b)) {
+          sim.getState().clearedNatureTile = true;
+        }
         placement.removeBuilding(scene, b.id);
         const s = sim.getState();
         if (salvage > 0) {
           s.funds = Math.round((s.funds + salvage) * 100) / 100;
+          simulation.settlePendingHadiyaArrears(scene, s);
           if (renderer) {
             renderer.addFloatingPopup({
               gx: b.gx,
@@ -1242,7 +1660,8 @@ async function boot() {
         s.rates = simulation.computeDailyRates(scene, s, clock.getState());
         ui.closeInspectSheet();
         ui.closeBuildingInfoModal?.();
-        refreshValidHighlights();
+        checkAndAwardAchievements({ isVictory: false });
+  refreshValidHighlights();
         ui.refreshAllVisible(getUIContext());
       },
       onTakeLoan: (amount, isEmergency) => {
@@ -1255,6 +1674,8 @@ async function boot() {
           sfx.play('invalid');
           return;
         }
+        simulation.settlePendingHadiyaArrears(scene, s);
+        s.rates = simulation.computeDailyRates(scene, s, clock.getState());
         sfx.play('paper');
         if (isEmergency) {
           ui.closeBankModal();
@@ -1405,6 +1826,7 @@ async function boot() {
       bank,
       scenarios,
       storage,
+      achievements,
       ui,
       tutorial,
       editor,

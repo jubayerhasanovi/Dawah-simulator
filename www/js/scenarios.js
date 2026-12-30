@@ -39,6 +39,7 @@ export const CAMPAIGN_SCENARIO_IDS = Object.freeze([
 
 let sessionDevUnlockActive = false;
 let sessionNoLimitActive = false;
+let sessionBuildFastActive = false;
 
 export function isDevUnlockActive() {
   return sessionDevUnlockActive;
@@ -62,6 +63,15 @@ export function setNoLimitActive(active) {
     sessionDevUnlockActive = true;
   }
   return sessionNoLimitActive;
+}
+
+export function isBuildFastActive() {
+  return sessionBuildFastActive;
+}
+
+export function setBuildFastActive(active) {
+  sessionBuildFastActive = Boolean(active);
+  return sessionBuildFastActive;
 }
 
 export function isEndlessNoLimit(scenarioDef) {
@@ -570,6 +580,8 @@ export function applyScenarioInitialPlayerBuildings(scene, scenarioDef) {
     const res = placeBuilding(scene, def, pb.gx, pb.gy, {
       facing: pb.facing,
       id: pb.instanceId,
+      deterministicInterior: true,
+      customName: pb.customName || null,
     });
     if (res.ok && res.building) {
       res.building.isConstructing = false;

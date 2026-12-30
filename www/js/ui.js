@@ -18,6 +18,7 @@ import * as simulation from './simulation.js';
 import * as bankMod from './bank.js';
 import * as scenarios from './scenarios.js';
 import * as scenarioIO from './scenario_io.js';
+import * as achievements from './achievements.js';
 import { haptics } from './haptics.js';
 
 // Strictly tasweer-free geometric/architectural 16-bit SVG icons (16x16 viewBox)
@@ -37,6 +38,9 @@ export const ICONS = Object.freeze({
   flag: '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><line x1="3" y1="2" x2="3" y2="15" stroke="currentColor" stroke-width="1.8"/><polygon points="4,2 14,5 4,9" fill="currentColor"/></svg>',
   pulse: '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><polyline points="1,9 4,9 6,3 9,13 11,7 15,7" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>',
   hammer: '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><polygon points="3.6,18.2 12.6,9.2 14.8,11.4 5.8,20.4" fill="currentColor"/><polygon points="10.4,4.2 13.4,4.2 19.8,10.6 19.8,13.6 17.2,16.2 14.6,13.6 15.6,12.6 11.4,8.4 10.4,9.4 7.8,6.8" fill="currentColor"/></svg>',
+  lock: '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M5.5 7 V5 A2.5 2.5 0 0 1 10.5 5 V7" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>',
+  cycleArrow: '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M12.5 6 A5 5 0 1 0 13 9.5" fill="none" stroke="currentColor" stroke-width="1.7"/><polygon points="13.5,2.8 13.8,6.8 9.8,6.2" fill="currentColor"/></svg>',
+  sealStar: '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><rect x="3" y="3" width="10" height="10" fill="currentColor" opacity="0.24" stroke="currentColor" stroke-width="1.4"/><rect x="3" y="3" width="10" height="10" transform="rotate(45 8 8)" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="8" cy="8" r="2.2" fill="currentColor"/></svg>',
   closeX: '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M6.4 4.3 L12 9.9 L17.6 4.3 L19.7 6.4 L14.1 12 L19.7 17.6 L17.6 19.7 L12 14.1 L6.4 19.7 L4.3 17.6 L9.9 12 L4.3 6.4 Z" fill="currentColor"/></svg>',
 });
 
@@ -186,6 +190,12 @@ export class GameUI {
     this.resetAllArmed = false;
     this.hubDeleteArmedId = null;
     this.buildingInfoTarget = null;
+    this.binfoActiveTab = 'overview';
+    this.binfoInteriorExpanded = false;
+    this.binfoUseAmanah = true;
+    this._achToastQueue = [];
+    this._achToastTimer = null;
+    this.showFpsDiagnostic = false;
     this._versionTapTimes = [];
 
     // Custom Scenario Import / Export staging state
@@ -238,6 +248,21 @@ export class GameUI {
     });
     el('btn-mm-credits')?.addEventListener('click', () => {
       el('credits-modal')?.classList.remove('hidden');
+    });
+    el('btn-mm-achievements')?.addEventListener('click', () => {
+      this.openAchievementsModal(this._lastContext);
+    });
+    el('btn-menu-achievements')?.addEventListener('click', () => {
+      el('settings-modal')?.classList.add('hidden');
+      this.openAchievementsModal(this._lastContext);
+    });
+    el('btn-achievements-close')?.addEventListener('click', () => {
+      el('achievements-modal')?.classList.add('hidden');
+    });
+    el('achievements-modal')?.addEventListener('click', (e) => {
+      if (e.target === el('achievements-modal')) {
+        el('achievements-modal')?.classList.add('hidden');
+      }
     });
     el('btn-menu-credits')?.addEventListener('click', () => {
       el('settings-modal')?.classList.add('hidden');
@@ -464,10 +489,28 @@ export class GameUI {
       });
     }
 
-    // Placement Ghost Bar actions
+    // Placement Ghost Bar actions + Masjid placement name input
     el('btn-confirm-rotate')?.addEventListener('click', () => this.cb.onRotatePending?.());
     el('btn-confirm-cancel')?.addEventListener('click', () => this.cb.onCancelPending?.());
     el('btn-confirm-place')?.addEventListener('click', () => this.cb.onConfirmPending?.());
+    el('confirm-masjid-name-input')?.addEventListener('input', (e) => {
+      const val = String(e.target?.value || '').slice(0, config.MASJID_NAME_MAX_LEN);
+      if (this._lastContext?.pendingPlacement) {
+        this._lastContext.pendingPlacement.customName = val.trim() || null;
+      }
+    });
+    el('btn-confirm-suggest-name')?.addEventListener('click', () => {
+      const inp = el('confirm-masjid-name-input');
+      const suggested = placement.suggestUnusedMasjidName(
+        this._lastContext?.scene,
+        i18n.getLanguage(),
+        inp?.value || ''
+      );
+      if (inp) inp.value = suggested;
+      if (this._lastContext?.pendingPlacement) {
+        this._lastContext.pendingPlacement.customName = suggested;
+      }
+    });
 
     // Event Setup Modal
     el('btn-event-cancel')?.addEventListener('click', () => {
@@ -546,7 +589,24 @@ export class GameUI {
       }
       this.cb.onSfxVolumeChange?.(val);
     });
-    el('btn-tile-info-close')?.addEventListener('click', () => this.setBannerMessage(''));
+    el('btn-tile-info-close')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.setBannerMessage('');
+    });
+    el('tile-info-bar')?.addEventListener('click', () => {
+      const target = this._bannerTargetBuilding;
+      if (!target) return;
+      const r = this._lastContext?.renderer;
+      if (r && typeof r.panToGrid === 'function') {
+        const half = ((target.size || 1) - 1) / 2;
+        r.panToGrid(target.gx + half, target.gy + half);
+      } else if (r && typeof r.centerOnGrid === 'function') {
+        r.centerOnGrid(target.gx, target.gy);
+      }
+      if (this._lastContext?.scene) {
+        this._lastContext.scene.selectedStructure = target;
+      }
+    });
 
     // Optional subtle tactile tap haptics on interactive buttons & cards (safe no-op if unsupported)
     if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
@@ -612,6 +672,48 @@ export class GameUI {
       this.demolishConfirmId = null;
       this.closeBuildingInfoModal();
       this.cb.onDemolishBuilding?.(b);
+    });
+    el('btn-binfo-tab-overview')?.addEventListener('click', () => {
+      this.binfoActiveTab = 'overview';
+      this._syncBuildingInfoTabs();
+    });
+    el('btn-binfo-tab-upgrades')?.addEventListener('click', () => {
+      this.binfoActiveTab = 'upgrades';
+      this._syncBuildingInfoTabs();
+    });
+    const toggleInteriorExpand = () => {
+      this.binfoInteriorExpanded = !this.binfoInteriorExpanded;
+      this._syncInteriorBannerDom();
+    };
+    el('btn-binfo-toggle-interior')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      toggleInteriorExpand();
+    });
+    el('binfo-interior-banner')?.addEventListener('click', () => {
+      toggleInteriorExpand();
+    });
+    el('binfo-masjid-name-input')?.addEventListener('change', (e) => {
+      const b = this.buildingInfoTarget?.building;
+      if (!b) return;
+      this.cb.onRenameMasjid?.(b, e.target?.value || '');
+    });
+    el('btn-binfo-suggest-name')?.addEventListener('click', () => {
+      const b = this.buildingInfoTarget?.building;
+      if (!b) return;
+      const inp = el('binfo-masjid-name-input');
+      const suggested = placement.suggestUnusedMasjidName(
+        this._lastContext?.scene,
+        i18n.getLanguage(),
+        inp?.value || b.customName || ''
+      );
+      if (inp) inp.value = suggested;
+      this.cb.onRenameMasjid?.(b, suggested);
+    });
+    el('btn-binfo-use-amanah')?.addEventListener('click', () => {
+      this.binfoUseAmanah = !this.binfoUseAmanah;
+      if (this.buildingInfoTarget) {
+        this.openBuildingInfoModal(this.buildingInfoTarget, this._lastContext);
+      }
     });
 
     // Secret Developer Testing Console
@@ -713,6 +815,120 @@ export class GameUI {
       endlessBtn.title = endlessUnlocked ? readyText : lockText;
       endlessBadge.textContent = endlessUnlocked ? readyText : lockText;
     }
+
+    const achSub = el('mm-achievements-sub');
+    if (achSub) {
+      const doneAch = Array.isArray(progression?.achievements) ? progression.achievements.length : 0;
+      const totalAch = achievements.ACHIEVEMENT_DEFS.length;
+      achSub.textContent = i18n.t('ach.progressShort', {
+        done: i18n.formatNumber(doneAch),
+        total: i18n.formatNumber(totalAch),
+      });
+    }
+  }
+
+  openAchievementsModal(ctx) {
+    if (ctx) this._lastContext = ctx;
+    const modal = el('achievements-modal');
+    if (!modal) return;
+    this.renderAchievementsModal(this._lastContext);
+    modal.classList.remove('hidden');
+  }
+
+  renderAchievementsModal(ctx) {
+    if (ctx) this._lastContext = ctx;
+    const listEl = el('achievements-list');
+    const progPill = el('achievements-progress-pill');
+    if (!listEl) return;
+
+    const unlockedSet = new Set(
+      Array.isArray(this._lastContext?.progression?.achievements)
+        ? this._lastContext.progression.achievements
+        : []
+    );
+    const total = achievements.ACHIEVEMENT_DEFS.length;
+    if (progPill) {
+      progPill.textContent = i18n.t('ach.progressShort', {
+        done: i18n.formatNumber(unlockedSet.size),
+        total: i18n.formatNumber(total),
+      });
+    }
+
+    listEl.innerHTML = '';
+    for (const def of achievements.ACHIEVEMENT_DEFS) {
+      const unlocked = unlockedSet.has(def.id);
+      const card = document.createElement('div');
+      card.className = `achievement-card ${unlocked ? 'is-unlocked' : 'is-locked'}`;
+
+      const badge = document.createElement('div');
+      badge.className = 'achievement-icon-wrap';
+      badge.innerHTML =
+        achievements.ACHIEVEMENT_BADGE_SVGS[def.icon] || achievements.ACHIEVEMENT_BADGE_SVGS.star8;
+
+      const body = document.createElement('div');
+      body.className = 'achievement-body';
+
+      const topRow = document.createElement('div');
+      topRow.className = 'achievement-top-row';
+      const title = document.createElement('strong');
+      title.className = 'achievement-title';
+      title.textContent = `${i18n.formatNumber(def.order)}. ${i18n.t(`ach.${def.id}.title`)}`;
+
+      const statusPill = document.createElement('span');
+      statusPill.className = `pill ${unlocked ? 'pill-gold-seal' : ''}`.trim();
+      statusPill.textContent = i18n.t(unlocked ? 'ach.statusUnlocked' : 'ach.statusLocked');
+      topRow.append(title, statusPill);
+
+      const desc = document.createElement('p');
+      desc.className = 'achievement-desc';
+      desc.textContent = i18n.t(`ach.${def.id}.desc`);
+
+      body.append(topRow, desc);
+      card.append(badge, body);
+      listEl.appendChild(card);
+    }
+  }
+
+  enqueueAchievementToasts(ids, ctx = null) {
+    if (ctx) this._lastContext = ctx;
+    const list = Array.isArray(ids) ? ids : [ids];
+    for (const id of list) {
+      if (id && !this._achToastQueue.includes(id)) {
+        this._achToastQueue.push(id);
+      }
+    }
+    if (!this._achToastTimer) {
+      this._showNextAchievementToast();
+    }
+  }
+
+  _showNextAchievementToast() {
+    const toast = el('achievement-toast');
+    const iconEl = el('achievement-toast-icon');
+    const titleEl = el('achievement-toast-title');
+    if (!toast || !titleEl || this._achToastQueue.length === 0) {
+      this._achToastTimer = null;
+      toast?.classList.add('hidden');
+      return;
+    }
+    const nextId = this._achToastQueue.shift();
+    const def = achievements.ACHIEVEMENT_DEFS.find((a) => a.id === nextId);
+    if (iconEl) {
+      iconEl.innerHTML =
+        achievements.ACHIEVEMENT_BADGE_SVGS[def?.icon || 'star8'] ||
+        achievements.ACHIEVEMENT_BADGE_SVGS.star8;
+    }
+    titleEl.textContent = i18n.t(`ach.${nextId}.title`);
+    toast.classList.remove('hidden');
+
+    this._achToastTimer = setTimeout(() => {
+      toast.classList.add('hidden');
+      if (this._achToastQueue.length > 0) {
+        this._achToastTimer = setTimeout(() => this._showNextAchievementToast(), 260);
+      } else {
+        this._achToastTimer = null;
+      }
+    }, 4400);
   }
 
   openScenariosModal(ctx) {
@@ -733,7 +949,11 @@ export class GameUI {
 
     if (diffWrap) {
       diffWrap.innerHTML = '';
-      for (const mode of [config.DIFFICULTY_MODES.GUIDED, config.DIFFICULTY_MODES.CLASSIC]) {
+      for (const mode of [
+        config.DIFFICULTY_MODES.GUIDED,
+        config.DIFFICULTY_MODES.CLASSIC,
+        config.DIFFICULTY_MODES.HARD,
+      ]) {
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = `pixel-btn ${this.pickerDifficulty === mode ? 'is-active' : ''}`;
@@ -741,14 +961,13 @@ export class GameUI {
         btn.title = i18n.t(`settings.difficulty.${mode}Desc`);
         btn.addEventListener('click', () => {
           this.pickerDifficulty = mode;
-          this.cb.onDifficultyChange?.(mode);
           this.renderScenariosModal();
         });
         diffWrap.appendChild(btn);
       }
       const desc = el('scenarios-difficulty-desc');
       if (desc) {
-        desc.textContent = i18n.t(`settings.difficulty.${this.pickerDifficulty}Desc`);
+        desc.textContent = `${i18n.t(`settings.difficulty.${this.pickerDifficulty}Desc`)} • ${i18n.t('scenario.difficultyLocksNote')}`;
       }
     }
 
@@ -768,6 +987,7 @@ export class GameUI {
       const completed = sc.isTutorial
         ? Boolean(progression?.tutorialCompleted)
         : (progression?.completedScenarios || []).includes(sc.id);
+      const hasGoldSeal = !sc.isTutorial && (progression?.goldSeals || []).includes(sc.id);
       const isActive = currentScenario && currentScenario.id === sc.id;
 
       const card = document.createElement('div');
@@ -792,10 +1012,17 @@ export class GameUI {
         b.textContent = i18n.t('scenario.activeBadge');
         badgeWrap.appendChild(b);
       }
+      if (hasGoldSeal) {
+        const gs = document.createElement('span');
+        gs.className = 'pill pill-gold-seal';
+        gs.innerHTML = `${ICONS.sealStar} <span>${i18n.t('scenario.goldSealBadge')}</span>`;
+        gs.title = i18n.t('scenario.goldSealTooltip');
+        badgeWrap.appendChild(gs);
+      }
       if (completed) {
         const b = document.createElement('span');
         b.className = 'pill pill-ok';
-        b.textContent = i18n.t('scenario.completedBadge');
+        b.textContent = `✓ ${i18n.t('scenario.completedBadge')}`;
         badgeWrap.appendChild(b);
       }
       if (!unlocked) {
@@ -821,9 +1048,13 @@ export class GameUI {
         .join(' • ')}`;
 
       const st = sc.startingStats;
+      const previewFunds =
+        this.pickerDifficulty === config.DIFFICULTY_MODES.HARD && !sc.isTutorial
+          ? Math.round((st.funds || 9000) * config.HARD_MODE_STARTING_FUNDS_MULT)
+          : st.funds;
       const fundsDisplay = scenarios.isEndlessNoLimit(sc)
         ? i18n.t('hud.unlimited')
-        : i18n.formatMoney(st.funds);
+        : i18n.formatMoney(previewFunds);
       const meta = document.createElement('div');
       meta.className = 'confirm-meta';
       meta.textContent = `${i18n.t('hud.funds')}: ${fundsDisplay} • ${i18n.t('hud.trust')}: ${i18n.formatPercent(st.trust)} • ${i18n.t('hud.ikhlas')}: ${i18n.formatPercent(st.ikhlas)} • ${i18n.t('hud.oldMuslims')}: ${i18n.formatNumber(st.oldMuslims)}`;
@@ -1008,6 +1239,10 @@ export class GameUI {
     const isUnlimitedFunds = Boolean(
       simState.unlimitedFunds || scenarios.isEndlessNoLimit(currentScenario)
     );
+    const paydayDays = calendar.getDaysUntilMonthRollover(clockState);
+    const monthlyHadiya = Math.round(rates.monthlyHadiyaTotal || 0);
+    const pendingArrears = Math.round(rates.pendingHadiyaArrearsTotal || 0);
+
     if (isUnlimitedFunds) {
       this._setHudText('hud-funds', i18n.t('hud.unlimited'));
       this._setHudText('hud-funds-net', '');
@@ -1015,10 +1250,48 @@ export class GameUI {
       this._toggleHudClass('hud-funds-net', 'hidden', true);
     } else {
       this._setHudText('hud-funds', i18n.formatMoney(simState.funds));
-      const net = Math.round(rates.dailyNetFunds || 0);
+      const net = Math.round(rates.dailyNetWaqf ?? rates.dailyNetFunds ?? 0);
       this._setHudText('hud-funds-net', i18n.t('hud.netPerDay', { net: i18n.formatCompactMoney(net, { showSign: true }) }));
       this._toggleHudClass('hud-funds-net', 'is-neg', net < 0);
       this._toggleHudClass('hud-funds-net', 'hidden', false);
+    }
+    this._setHudTitle(
+      'chip-funds',
+      i18n.t('hud.waqfTooltip', {
+        waqfIncome: i18n.formatMoney(Math.round(rates.dailyWaqfIncome || 0)),
+        commUpkeep: i18n.formatMoney(Math.round(rates.dailyCommercialUpkeep || 0)),
+      })
+    );
+
+    // Ring-fenced Masjid Amanah Pool HUD row + lock tooltip + Monthly Hadiya payday status
+    if (el('hud-amanah')) {
+      this._setHudText('hud-amanah', i18n.formatMoney(simState.amanahPool || 0));
+      const sRate = Math.round(rates.dailySadaqah || 0);
+      this._setHudText(
+        'hud-amanah-net',
+        i18n.t('hud.netPerDay', { net: i18n.formatCompactMoney(sRate, { showSign: true }) })
+      );
+      this._toggleHudClass('hud-amanah-net', 'is-neg', false);
+      this._toggleHudClass('chip-amanah', 'has-arrears', pendingArrears > 0);
+      const amanahTip =
+        pendingArrears > 0
+          ? i18n.t('hud.amanahTooltipArrears', {
+              sadaqah: i18n.formatMoney(sRate),
+              hadiya: i18n.formatMoney(monthlyHadiya),
+              days: i18n.formatNumber(paydayDays),
+              arrears: i18n.formatMoney(pendingArrears),
+            })
+          : i18n.t('hud.amanahTooltip', {
+              sadaqah: i18n.formatMoney(sRate),
+              hadiya: i18n.formatMoney(monthlyHadiya),
+              days: i18n.formatNumber(paydayDays),
+            });
+      this._setHudTitle('chip-amanah', amanahTip);
+    }
+
+    // [DEV TEST] anti-cheat HUD badge
+    if (el('hud-dev-taint-badge')) {
+      this._toggleHudClass('hud-dev-taint-badge', 'hidden', !simState.devCheatTainted);
     }
 
     this._setHudText('hud-old', i18n.formatNumber(simState.oldMuslims));
@@ -1362,13 +1635,6 @@ export class GameUI {
       fpRow.append(fp, daysBadge);
       badgesCol.appendChild(fpRow);
 
-      if (def.canLeaseStorefront) {
-        const leaseBadge = document.createElement('span');
-        leaseBadge.className = 'card-lease-ok';
-        leaseBadge.textContent = i18n.t('hud.storefrontShort');
-        badgesCol.appendChild(leaseBadge);
-      }
-
       if (isIkhlasDiscounted) {
         const discBadge = document.createElement('span');
         discBadge.className = 'card-discount';
@@ -1513,6 +1779,27 @@ export class GameUI {
     if (def.noiseRadius) radParts.push(i18n.t('place.noiseRadius', { tiles: def.noiseRadius }));
     radiusLine.textContent = radParts.join(' • ');
 
+    // Optional Masjid Name + Suggest Name (↻) on prayer space placement
+    const nameRow = el('confirm-masjid-name-row');
+    const nameInp = el('confirm-masjid-name-input');
+    const suggestBtn = el('btn-confirm-suggest-name');
+    if (nameRow && nameInp && suggestBtn) {
+      if (config.isPrayerSpaceId(def.id)) {
+        nameRow.classList.remove('hidden');
+        nameInp.placeholder = i18n.t('masjid.namePlaceholder', {
+          type: i18n.t(`buildings.${def.id}.name`),
+        });
+        if (document.activeElement !== nameInp) {
+          nameInp.value = pending.customName || '';
+        }
+        suggestBtn.innerHTML = `${ICONS.cycleArrow} <span>${i18n.t('masjid.suggestNameBtn')}</span>`;
+        suggestBtn.title = i18n.t('masjid.suggestNameBtn');
+      } else {
+        nameRow.classList.add('hidden');
+        nameInp.value = '';
+      }
+    }
+
     // Guided vs Classic enforcement: strictly hide warnings in Classic mode
     const isGuided = simState?.difficulty === config.DIFFICULTY_MODES.GUIDED;
     if (isGuided && validation.warnings && validation.warnings.length > 0) {
@@ -1639,10 +1926,46 @@ export class GameUI {
   closeBuildingInfoModal() {
     this.demolishConfirmId = null;
     this.buildingInfoTarget = null;
+    this.binfoInteriorExpanded = false;
     el('building-info-modal')?.classList.add('hidden');
   }
 
-  openBuildingInfoModal({ def = null, building = null, source = 'catalog' } = {}, ctx = null) {
+  _syncBuildingInfoTabs() {
+    const isMap = this.buildingInfoTarget?.source === 'map' && Boolean(this.buildingInfoTarget?.building);
+    const tabsBar = el('binfo-tabs-bar');
+    const ovBtn = el('btn-binfo-tab-overview');
+    const upBtn = el('btn-binfo-tab-upgrades');
+    const ovPane = el('binfo-overview-pane');
+    const liveActions = el('binfo-live-actions-wrap');
+    const upPane = el('binfo-upgrades-pane');
+
+    if (!isMap) {
+      tabsBar?.classList.add('hidden');
+      ovPane?.classList.remove('hidden');
+      return;
+    }
+    tabsBar?.classList.remove('hidden');
+    const showUpgrades = this.binfoActiveTab === 'upgrades';
+    ovBtn?.classList.toggle('is-active', !showUpgrades);
+    upBtn?.classList.toggle('is-active', showUpgrades);
+    ovPane?.classList.toggle('hidden', showUpgrades);
+    liveActions?.classList.toggle('hidden', showUpgrades);
+    upPane?.classList.toggle('hidden', !showUpgrades);
+  }
+
+  _syncInteriorBannerDom() {
+    const banner = el('binfo-interior-banner');
+    const toggleBtn = el('btn-binfo-toggle-interior');
+    if (!banner) return;
+    banner.classList.toggle('is-expanded', Boolean(this.binfoInteriorExpanded));
+    if (toggleBtn) {
+      toggleBtn.textContent = i18n.t(
+        this.binfoInteriorExpanded ? 'masjid.collapseInteriorBtn' : 'masjid.viewInteriorBtn'
+      );
+    }
+  }
+
+  openBuildingInfoModal({ def = null, building = null, source = 'catalog', tab = null } = {}, ctx = null) {
     if (ctx) this._lastContext = ctx;
     const modal = el('building-info-modal');
     if (!modal) return;
@@ -1651,6 +1974,15 @@ export class GameUI {
       def || (building ? placement.getBuildingDef(building.defId || building.spriteKey) : null);
     if (!resolvedDef) return;
 
+    const prevTargetId = this.buildingInfoTarget?.building?.id || this.buildingInfoTarget?.def?.id || null;
+    const nextTargetId = (building && building.isPlayer ? building.id : null) || resolvedDef.id;
+    if (prevTargetId !== nextTargetId) {
+      this.binfoInteriorExpanded = false;
+      this.binfoActiveTab = tab || 'overview';
+    } else if (tab) {
+      this.binfoActiveTab = tab;
+    }
+
     this.buildingInfoTarget = {
       def: resolvedDef,
       building: building && building.isPlayer ? building : null,
@@ -1658,17 +1990,81 @@ export class GameUI {
     };
 
     const activeCtx = this._lastContext || {};
-    const { scene, simState, bankState, currentScenario } = activeCtx;
+    const { scene, simState, bankState, currentScenario, clockState } = activeCtx;
     const isMapInspect = this.buildingInfoTarget.source === 'map' && Boolean(this.buildingInfoTarget.building);
     const b = this.buildingInfoTarget.building;
+    const isPrayer = config.isPrayerSpaceId(resolvedDef.id);
+    const lang = i18n.getLanguage();
+
+    // 1. Lazy-Loaded 16:9 Masjid Interior Backdrop (Strictly HTML <img>, ZERO PixiJS VRAM, ZERO backdrop-filter blur)
+    const interiorBanner = el('binfo-interior-banner');
+    const interiorImg = el('binfo-interior-img');
+    const interiorTheme = el('binfo-interior-theme');
+    const interiorUpgWrap = el('binfo-interior-upgrades');
+    if (interiorBanner && interiorImg) {
+      if (isPrayer) {
+        const variantIdx = isMapInspect ? config.resolveInteriorVariantIndex(b) : 0;
+        const spec = config.getMasjidInteriorSpec(resolvedDef.id, variantIdx);
+        if (spec) {
+          interiorBanner.classList.remove('hidden');
+          if (interiorImg.getAttribute('src') !== `./${spec.runtimePath}`) {
+            interiorImg.setAttribute('src', `./${spec.runtimePath}`);
+          }
+          const themeText = lang === 'bn' ? spec.themeBn : spec.themeEn;
+          interiorImg.setAttribute('alt', `${i18n.t(`buildings.${resolvedDef.id}.name`)} — ${themeText}`);
+          if (interiorTheme) interiorTheme.textContent = themeText;
+          if (interiorUpgWrap) {
+            interiorUpgWrap.innerHTML = '';
+            const boughtSet = new Set(isMapInspect ? (b.upgradesPurchased || []) : []);
+            for (const upg of resolvedDef.upgrades || []) {
+              if (!boughtSet.has(upg.id)) continue;
+              const pill = document.createElement('span');
+              pill.className = 'pill pill-gold binfo-interior-upg-pill';
+              pill.textContent = `✓ ${i18n.t(`buildings.${resolvedDef.id}.${upg.i18nSlot}.name`)}`;
+              interiorUpgWrap.appendChild(pill);
+            }
+          }
+          this._syncInteriorBannerDom();
+        } else {
+          interiorBanner.classList.add('hidden');
+        }
+      } else {
+        interiorBanner.classList.add('hidden');
+      }
+    }
 
     drawBuildingThumbnail(el('binfo-thumb'), resolvedDef.spriteKey);
+    const baseTypeName = i18n.t(`buildings.${resolvedDef.id}.name`);
+    const displayTitle =
+      isMapInspect && isPrayer && b.customName
+        ? `${b.customName} (${baseTypeName})`
+        : baseTypeName;
     const nameEl = el('binfo-name');
-    if (nameEl) nameEl.textContent = i18n.t(`buildings.${resolvedDef.id}.name`);
+    if (nameEl) nameEl.textContent = displayTitle;
     const catPill = el('binfo-cat-pill');
     if (catPill) catPill.textContent = i18n.t(`category.${resolvedDef.category}`);
     const fpPill = el('binfo-fp-pill');
     if (fpPill) fpPill.textContent = i18n.t(`boot.footprint.${resolvedDef.size}x${resolvedDef.size}`);
+
+    // Hadiya Pending / Prolonged Arrears Header Badge
+    const hadiyaPill = el('binfo-hadiya-pill');
+    if (hadiyaPill) {
+      if (isMapInspect && isPrayer && (b.hadiyaArrears || 0) > 0.009) {
+        const uDays = Math.max(1, Math.ceil(b.unpaidHadiyaDays || 1));
+        const inGrace = uDays <= config.HADIYA_GRACE_DAYS;
+        hadiyaPill.textContent = i18n.t(
+          inGrace ? 'hadiya.badgePendingGrace' : 'hadiya.badgeOverdue',
+          {
+            amount: i18n.formatMoney(b.hadiyaArrears),
+            day: i18n.formatNumber(uDays),
+          }
+        );
+        hadiyaPill.className = `pill ${inGrace ? 'pill-gold' : 'pill-err'}`;
+      } else {
+        hadiyaPill.className = 'pill hidden';
+      }
+    }
+
     const descEl = el('binfo-desc');
     if (descEl) descEl.textContent = i18n.t(`buildings.${resolvedDef.id}.desc`);
 
@@ -1768,6 +2164,80 @@ export class GameUI {
       liveRow.classList.add('hidden');
     }
 
+    // Placed Prayer Space Custom Name, Daily Sadaqah & Monthly Staff Hadiya Controls
+    const masjidSec = el('binfo-masjid-section');
+    if (masjidSec) {
+      if (isMapInspect && isPrayer) {
+        masjidSec.classList.remove('hidden');
+        const mInp = el('binfo-masjid-name-input');
+        if (mInp) {
+          mInp.placeholder = i18n.t('masjid.namePlaceholder', { type: baseTypeName });
+          if (document.activeElement !== mInp) {
+            mInp.value = b.customName || '';
+          }
+        }
+        const sugBtn = el('btn-binfo-suggest-name');
+        if (sugBtn) {
+          sugBtn.innerHTML = `${ICONS.cycleArrow} <span>${i18n.t('masjid.suggestNameBtn')}</span>`;
+        }
+
+        const ledgerBox = el('binfo-masjid-ledger');
+        if (ledgerBox) {
+          ledgerBox.innerHTML = '';
+          const estSadaqah = eff
+            ? simulation.computePrayerSpaceDailySadaqah(b, resolvedDef, eff, scene, simState, clockState)
+            : 0;
+          const monthlyHadiya = simulation.computeMasjidMonthlyHadiya(b, resolvedDef, simState);
+          const paydayDays = calendar.getDaysUntilMonthRollover(clockState);
+          const staffRoleKey = `hadiya.role.${resolvedDef.id}`;
+
+          const topSummary = document.createElement('div');
+          topSummary.className = 'binfo-hadiya-summary';
+          topSummary.textContent = `${i18n.t('hadiya.dailySadaqahLine', {
+            amount: i18n.formatMoney(Math.round(estSadaqah)),
+          })} • ${i18n.t('hadiya.monthlyLine', {
+            amount: i18n.formatMoney(monthlyHadiya),
+            days: i18n.formatNumber(paydayDays),
+          })}`;
+
+          const roleLine = document.createElement('div');
+          roleLine.className = 'binfo-hadiya-role';
+          roleLine.textContent = i18n.t(staffRoleKey);
+
+          const tierRow = document.createElement('div');
+          tierRow.className = 'option-row binfo-hadiya-tier-row';
+          for (const tier of [config.HADIYA_TIERS.MODEST, config.HADIYA_TIERS.GENEROUS]) {
+            const tBtn = document.createElement('button');
+            tBtn.type = 'button';
+            const activeTier = (b.hadiyaTier || config.HADIYA_TIERS.MODEST) === tier;
+            tBtn.className = `pixel-btn ${activeTier ? 'is-active' : ''}`;
+            const tierProbe = { ...b, hadiyaTier: tier, isConstructing: false, isPaused: false, constructionDaysLeft: 0 };
+            const tierAmt = simulation.computeMasjidMonthlyHadiya(tierProbe, resolvedDef, simState);
+            tBtn.textContent = i18n.t(
+              tier === config.HADIYA_TIERS.GENEROUS ? 'hadiya.tierGenerousBtn' : 'hadiya.tierModestBtn',
+              { amount: i18n.formatMoney(tierAmt) }
+            );
+            tBtn.addEventListener('click', () => {
+              this.cb.onSetMasjidHadiyaTier?.(b, tier);
+            });
+            tierRow.appendChild(tBtn);
+          }
+
+          const tierNote = document.createElement('div');
+          tierNote.className = 'binfo-hadiya-note';
+          tierNote.textContent = i18n.t(
+            (b.hadiyaTier || config.HADIYA_TIERS.MODEST) === config.HADIYA_TIERS.GENEROUS
+              ? 'hadiya.generousNote'
+              : 'hadiya.modestNote'
+          );
+
+          ledgerBox.append(topSummary, roleLine, tierRow, tierNote);
+        }
+      } else {
+        masjidSec.classList.add('hidden');
+      }
+    }
+
     // Core 3-tile grid: Cost, Build Duration, Daily Waqf Surplus / Maintenance
     const coreGrid = el('binfo-core-grid');
     if (coreGrid) {
@@ -1859,9 +2329,7 @@ export class GameUI {
       if (effNoise > 0) {
         addBadge(i18n.t('binfo.effNoise', { tiles: i18n.formatNumber(effNoise) }), true);
       }
-      if (resolvedDef.canLeaseStorefront) {
-        addBadge(i18n.t('binfo.leaseOkBadge', { rent: i18n.formatMoney(resolvedDef.leaseExtraRent || 0) }));
-      } else if (!resolvedDef.allowedTileTypes?.includes('empty_land')) {
+      if (!resolvedDef.allowedTileTypes?.includes('empty_land') && !resolvedDef.canLeaseStorefront) {
         addBadge(i18n.t('binfo.waqfPlotOnlyBadge'), true);
       }
       if (resolvedDef.synergy?.jumuahBonus) {
@@ -1960,16 +2428,112 @@ export class GameUI {
       }
 
       const upgWrap = el('binfo-upgrades-list');
+      const useAmanahBtn = el('btn-binfo-use-amanah');
+      const fatigueEl = el('binfo-fatigue-note');
+      const activeDriveEl = el('binfo-active-drive');
+      const splitEligible = placement.isKhidmahUpgradeSplitEligible(resolvedDef);
+      const isUnlimitedFunds = Boolean(
+        simState?.unlimitedFunds || scenarios.isEndlessNoLimit(currentScenario)
+      );
+      const availWaqf = isUnlimitedFunds ? Infinity : Math.max(0, simState?.funds || 0);
+      const availAmanah = splitEligible ? Math.max(0, simState?.amanahPool || 0) : 0;
+
+      // Update Upgrades Tab button label with count
+      const tabUpgBtn = el('btn-binfo-tab-upgrades');
+      if (tabUpgBtn) {
+        const boughtCnt = (b.upgradesPurchased || []).length;
+        const totalCnt = (resolvedDef.upgrades || []).length;
+        tabUpgBtn.textContent = `${i18n.t('binfo.tabUpgrades')} (${i18n.formatNumber(boughtCnt)}/${i18n.formatNumber(totalCnt)})`;
+      }
+
+      if (useAmanahBtn) {
+        if (splitEligible && availAmanah > 0 && !isUnlimitedFunds) {
+          useAmanahBtn.classList.remove('hidden');
+          useAmanahBtn.classList.toggle('is-active', Boolean(this.binfoUseAmanah));
+          useAmanahBtn.textContent = i18n.t(
+            this.binfoUseAmanah ? 'upgrade.useAmanahOn' : 'upgrade.useAmanahOff',
+            { amount: i18n.formatMoney(Math.floor(availAmanah)) }
+          );
+        } else {
+          useAmanahBtn.classList.add('hidden');
+        }
+      }
+
+      if (fatigueEl) {
+        const fDays = Number(simState?.donationFatigueDays) || 0;
+        if (splitEligible && fDays > 0) {
+          fatigueEl.textContent = i18n.t('upgrade.fatigueNote', {
+            days: i18n.formatNumber(Math.ceil(fDays)),
+          });
+          fatigueEl.classList.remove('hidden');
+        } else {
+          fatigueEl.classList.add('hidden');
+        }
+      }
+
+      if (activeDriveEl) {
+        const drive = b.activeUpgradeDrive;
+        if (drive) {
+          activeDriveEl.classList.remove('hidden');
+          activeDriveEl.innerHTML = '';
+          const dUpg = (resolvedDef.upgrades || []).find((u) => u.id === drive.upgradeId);
+          const dName = dUpg
+            ? i18n.t(`buildings.${resolvedDef.id}.${dUpg.i18nSlot}.name`)
+            : drive.upgradeId;
+          const pct = Math.max(
+            0,
+            Math.min(100, Math.round(((drive.collectedAmount || 0) / Math.max(1, drive.targetAmount)) * 100))
+          );
+          const rem = Math.max(0, Math.ceil((drive.targetAmount || 0) - (drive.collectedAmount || 0)));
+
+          const head = document.createElement('div');
+          head.className = 'binfo-drive-head';
+          head.textContent = `${i18n.t('upgrade.driveBoxTitle')} — ${dName}`;
+
+          const progLine = document.createElement('div');
+          progLine.className = 'binfo-drive-meta';
+          progLine.textContent = i18n.t('upgrade.driveProgressLine', {
+            cur: i18n.formatMoney(Math.floor(drive.collectedAmount || 0)),
+            target: i18n.formatMoney(drive.targetAmount),
+            pct: i18n.formatPercent(pct),
+          });
+
+          const track = document.createElement('div');
+          track.className = 'goal-bar-track';
+          const fill = document.createElement('div');
+          fill.className = 'goal-bar-fill is-met';
+          fill.style.width = `${pct}%`;
+          track.appendChild(fill);
+
+          const topBtn = document.createElement('button');
+          topBtn.type = 'button';
+          topBtn.id = 'btn-binfo-drive-topoff';
+          topBtn.className = 'pixel-btn pixel-btn-gold';
+          topBtn.disabled = Boolean(bankState?.frozen) || availAmanah + availWaqf < rem;
+          topBtn.textContent = i18n.t('upgrade.topOffBtn', { cost: i18n.formatMoney(rem) });
+          topBtn.addEventListener('click', () => {
+            this.cb.onTopOffUpgradeDrive?.(b);
+            this.openBuildingInfoModal({ building: b, source: 'map', tab: 'upgrades' }, this._lastContext);
+          });
+
+          activeDriveEl.append(head, progLine, track, topBtn);
+        } else {
+          activeDriveEl.classList.add('hidden');
+          activeDriveEl.innerHTML = '';
+        }
+      }
+
       if (upgWrap) {
         upgWrap.innerHTML = '';
         const purchased = new Set(b.upgradesPurchased || []);
         const frozen = Boolean(bankState?.frozen);
-        const isUnlimitedFunds = Boolean(
-          simState?.unlimitedFunds || scenarios.isEndlessNoLimit(currentScenario)
-        );
-        const effFunds = isUnlimitedFunds ? Infinity : (simState?.funds || 0);
+        const effImmediateFunds =
+          availWaqf + (splitEligible && this.binfoUseAmanah ? availAmanah : 0);
+        const hasActiveDrive = Boolean(b.activeUpgradeDrive);
+
         for (const upg of resolvedDef.upgrades || []) {
           const isBought = purchased.has(upg.id);
+          const isInDrive = b.activeUpgradeDrive?.upgradeId === upg.id;
           const card = document.createElement('div');
           card.className = `upgrade-row ${isBought ? 'is-bought' : ''}`;
 
@@ -1983,23 +2547,91 @@ export class GameUI {
           uDesc.textContent = i18n.t(`buildings.${resolvedDef.id}.${upg.i18nSlot}.desc`);
           info.append(uName, uDesc);
 
-          const btn = document.createElement('button');
-          btn.type = 'button';
-          btn.className = `pixel-btn ${isBought ? 'is-active' : 'pixel-btn-gold'}`;
-          btn.disabled = isBought || frozen || effFunds < upg.cost;
-          btn.textContent = isBought
-            ? `${i18n.t('inspect.upgradePurchased')} ✓`
-            : i18n.t('inspect.upgradeBuy', { cost: i18n.formatMoney(upg.cost) });
-          btn.addEventListener('click', () => {
-            this.cb.onPurchaseUpgrade?.(b, upg.id);
-            this.openBuildingInfoModal({ building: b, source: 'map' }, this._lastContext);
-          });
+          const actions = document.createElement('div');
+          actions.className = 'upgrade-funding-actions';
 
-          card.append(info, btn);
+          if (isBought) {
+            const doneBtn = document.createElement('button');
+            doneBtn.type = 'button';
+            doneBtn.className = 'pixel-btn is-active';
+            doneBtn.disabled = true;
+            doneBtn.textContent = `${i18n.t('inspect.upgradePurchased')} ✓`;
+            actions.appendChild(doneBtn);
+          } else if (isInDrive) {
+            const progPill = document.createElement('span');
+            progPill.className = 'pill pill-gold';
+            progPill.textContent = i18n.t('upgrade.inProgressBadge');
+            actions.appendChild(progPill);
+          } else if (splitEligible) {
+            const halfCost = Math.floor(upg.cost * 0.5);
+            const btn100 = document.createElement('button');
+            btn100.type = 'button';
+            btn100.className = 'pixel-btn pixel-btn-gold';
+            btn100.disabled = frozen || effImmediateFunds < upg.cost;
+            btn100.textContent = i18n.t(
+              this.binfoUseAmanah && availAmanah > 0 ? 'upgrade.fund100AmanahWaqf' : 'upgrade.fund100Waqf',
+              { cost: i18n.formatMoney(upg.cost) }
+            );
+            btn100.addEventListener('click', () => {
+              this.cb.onPurchaseUpgrade?.(b, upg.id, {
+                mode: config.UPGRADE_FUNDING_MODES.WAQF_100,
+                useAmanah: this.binfoUseAmanah,
+              });
+              this.openBuildingInfoModal({ building: b, source: 'map', tab: 'upgrades' }, this._lastContext);
+            });
+
+            const btn50 = document.createElement('button');
+            btn50.type = 'button';
+            btn50.className = 'pixel-btn pixel-btn-emerald';
+            btn50.disabled = frozen || hasActiveDrive || effImmediateFunds < halfCost;
+            btn50.textContent = i18n.t('upgrade.fund50Split', {
+              upfront: i18n.formatMoney(halfCost),
+            });
+            btn50.addEventListener('click', () => {
+              this.cb.onPurchaseUpgrade?.(b, upg.id, {
+                mode: config.UPGRADE_FUNDING_MODES.SPLIT_50_50,
+                useAmanah: this.binfoUseAmanah,
+              });
+              this.openBuildingInfoModal({ building: b, source: 'map', tab: 'upgrades' }, this._lastContext);
+            });
+
+            const btnDrive = document.createElement('button');
+            btnDrive.type = 'button';
+            btnDrive.className = 'pixel-btn';
+            btnDrive.disabled = frozen || hasActiveDrive;
+            btnDrive.textContent = i18n.t('upgrade.fund100Drive');
+            btnDrive.addEventListener('click', () => {
+              this.cb.onPurchaseUpgrade?.(b, upg.id, {
+                mode: config.UPGRADE_FUNDING_MODES.DRIVE_100,
+                useAmanah: false,
+              });
+              this.openBuildingInfoModal({ building: b, source: 'map', tab: 'upgrades' }, this._lastContext);
+            });
+
+            actions.append(btn100, btn50, btnDrive);
+          } else {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'pixel-btn pixel-btn-gold';
+            btn.disabled = frozen || availWaqf < upg.cost;
+            btn.textContent = i18n.t('inspect.upgradeBuy', { cost: i18n.formatMoney(upg.cost) });
+            btn.addEventListener('click', () => {
+              this.cb.onPurchaseUpgrade?.(b, upg.id, {
+                mode: config.UPGRADE_FUNDING_MODES.WAQF_100,
+                useAmanah: false,
+              });
+              this.openBuildingInfoModal({ building: b, source: 'map', tab: 'upgrades' }, this._lastContext);
+            });
+            actions.appendChild(btn);
+          }
+
+          card.append(info, actions);
           upgWrap.appendChild(card);
         }
       }
+      this._syncBuildingInfoTabs();
     } else {
+      this._syncBuildingInfoTabs();
       placedControls?.classList.add('hidden');
       if (catalogFooter) {
         catalogFooter.classList.remove('hidden');
@@ -2052,12 +2684,25 @@ export class GameUI {
   // Secret Developer Testing Console (7-tap version badge within 4s)
   // -------------------------------------------------------------------------
 
+  updateFpsDiagnostic(fps = 60, diag = null) {
+    const pill = el('hud-fps-pill');
+    if (!pill) return;
+    this._toggleHudClass('hud-fps-pill', 'hidden', !this.showFpsDiagnostic);
+    if (!this.showFpsDiagnostic) return;
+    const sprites = diag ? diag.entitySprites + diag.waterSprites : 0;
+    const chunks = diag ? diag.terrainChunks : 0;
+    const res = String(diag?.resolutionMode || 'hd').toUpperCase();
+    this._setHudText('hud-fps-pill', `${fps} FPS • ${sprites} Spr • ${chunks} Chk [${res}]`);
+  }
+
   openDevConsole() {
     const modal = el('dev-console-modal');
     const out = el('dev-console-output');
     if (!modal) return;
     if (out && !out.textContent) {
-      out.textContent = `Dawah v${config.GAME_VERSION} Dev Console\nType /help for available testing commands.`;
+      out.textContent =
+        `Dawah v${config.GAME_VERSION} Secret Developer Console\n` +
+        `Type /help to view Safe Diagnostics vs. Flagged Testing Cheats.`;
     }
     modal.classList.remove('hidden');
     el('dev-console-input')?.focus?.();
@@ -2074,6 +2719,12 @@ export class GameUI {
     out.scrollTop = out.scrollHeight;
   }
 
+  _markActiveRunDevTainted() {
+    if (this._lastContext?.simState) {
+      this._lastContext.simState.devCheatTainted = true;
+    }
+  }
+
   executeDevCommand(rawCmd) {
     const trimmed = String(rawCmd || '').trim();
     if (!trimmed) return { ok: false, action: 'empty' };
@@ -2082,87 +2733,387 @@ export class GameUI {
     const parts = trimmed.split(/\s+/);
     const cmd = parts[0].toLowerCase();
     const arg = parts[1] || '';
+    const ctx = this._lastContext || {};
+    const { simState, clockState, scene, renderer } = ctx;
 
-    if (cmd === '/unlock') {
-      if (arg === 'dawah26') {
-        scenarios.setDevUnlockActive(true);
-        this.cb.onDevUnlockChange?.(true);
-        this.refreshAllVisible(this._lastContext);
-        const msg = '[OK] Dev unlock ENABLED: All 13 campaign scenarios, Endless Khidmah, and all 20 building tiers unlocked.';
-        this._appendDevOutput(msg);
-        return { ok: true, action: 'unlocked', message: msg };
-      }
-      const err = '[ERR] Invalid passcode. Usage: /unlock <pass>';
-      this._appendDevOutput(err);
-      return { ok: false, action: 'bad_pass', message: err };
-    }
+    // =========================================================================
+    // 1. SAFE DIAGNOSTIC COMMANDS (Never taint run or disable achievements)
+    // =========================================================================
 
-    if (cmd === '/no-limit') {
-      if (arg === 'dawah26') {
-        scenarios.setNoLimitActive(true);
-        this.cb.onDevUnlockChange?.(true);
-        this.refreshAllVisible(this._lastContext);
-        const msg = '[OK] No-Limit mode ENABLED: All scenarios & building tiers unlocked, and Endless Khidmah set to Unlimited (অসীম) funds.';
-        this._appendDevOutput(msg);
-        return { ok: true, action: 'no_limit', message: msg };
-      }
-      const err = '[ERR] Invalid passcode. Usage: /no-limit <pass>';
-      this._appendDevOutput(err);
-      return { ok: false, action: 'bad_pass', message: err };
-    }
-
-    if (cmd === '/lock') {
-      scenarios.setDevUnlockActive(false);
-      this.cb.onDevUnlockChange?.(false);
-      this.refreshAllVisible(this._lastContext);
-      const msg = '[OK] Dev unlock & No-Limit DISABLED: Restored normal saved progression.';
+    if (cmd === '/fps') {
+      this.showFpsDiagnostic = !this.showFpsDiagnostic;
+      this.updateFpsDiagnostic(60, renderer?.getDiagnostics?.());
+      const msg = `[DIAG] Live FPS / Sprite pill: ${this.showFpsDiagnostic ? 'ON' : 'OFF'} (Run remains CLEAN).`;
       this._appendDevOutput(msg);
-      return { ok: true, action: 'locked', message: msg };
+      return { ok: true, action: 'fps', enabled: this.showFpsDiagnostic, tainted: false, message: msg };
+    }
+
+    if (cmd === '/ledger') {
+      if (!simState || !clockState) {
+        const msg = '[DIAG] No active city loaded. Start or continue a scenario first.';
+        this._appendDevOutput(msg);
+        return { ok: true, action: 'ledger', tainted: false, message: msg };
+      }
+      const rates = simState.rates || {};
+      const paydayDays = calendar.getDaysUntilMonthRollover(clockState);
+      const mosques = (scene?.structures || []).filter(
+        (s) => s.isPlayer && config.isPrayerSpaceId(s.defId || s.spriteKey)
+      );
+      const mosqueLines = mosques.map((m) => {
+        const mDef = placement.getBuildingDef(m.defId || m.spriteKey);
+        const label = m.customName || mDef?.id || m.spriteKey;
+        const mHadiya = simulation.computeMasjidMonthlyHadiya(m, mDef, simState);
+        const status = m.isConstructing ? 'constructing' : m.isPaused ? 'paused' : 'active';
+        const arr =
+          (m.hadiyaArrears || 0) > 0
+            ? ` | Arrears: ${i18n.formatMoney(m.hadiyaArrears)} (Day ${Math.ceil(m.unpaidHadiyaDays || 1)})`
+            : '';
+        return `  • ${label} [${status}, ${m.hadiyaTier || 'modest'}]: ${i18n.formatMoney(mHadiya)}/mo${arr}`;
+      });
+      const msg =
+        `[DIAG — SPLIT LEDGER]\n` +
+        `  Waqf Treasury : ${i18n.formatMoney(simState.funds)} (Waqf In: +${i18n.formatMoney(Math.round(rates.dailyWaqfIncome || 0))}/d | Comm Upkeep: -${i18n.formatMoney(Math.round(rates.dailyCommercialUpkeep || 0))}/d)\n` +
+        `  Amanah Pool   : ${i18n.formatMoney(simState.amanahPool || 0)} [RING-FENCED] (Est. Daily Sadaqah: +${i18n.formatMoney(Math.round(rates.dailySadaqah || 0))}/d | Khidmah Upkeep: -${i18n.formatMoney(Math.round(rates.dailyKhidmahUpkeep || 0))}/d)\n` +
+        `  Monthly Hadiya: ${i18n.formatMoney(Math.round(rates.monthlyHadiyaTotal || 0))}/mo | Next Payday: in ${paydayDays}d | Pending Arrears: ${i18n.formatMoney(Math.round(rates.pendingHadiyaArrearsTotal || 0))}` +
+        (mosqueLines.length > 0 ? `\n${mosqueLines.join('\n')}` : '\n  • (No placed prayer spaces)');
+      this._appendDevOutput(msg);
+      return { ok: true, action: 'ledger', tainted: false, message: msg };
+    }
+
+    if (cmd === '/hijri') {
+      if (!clockState) {
+        const msg = '[DIAG] No active calendar clock. Start or continue a scenario first.';
+        this._appendDevOutput(msg);
+        return { ok: true, action: 'hijri', tainted: false, message: msg };
+      }
+      const curDay = Math.floor(clockState.totalDaysElapsed || 0) + 1;
+      const monthName = i18n.t(`month.${calendar.getMonthKey(clockState)}`, null, 'en');
+      const weekdayName = i18n.t(`weekday.${calendar.getWeekdayKey(clockState)}`, null, 'en');
+      const toJumuah = calendar.getDaysUntilJumuah(clockState);
+      const toRamadan = calendar.getDaysUntilRamadan(clockState);
+      const toPayday = calendar.getDaysUntilMonthRollover(clockState);
+      const msg =
+        `[DIAG — HIJRI CALENDAR]\n` +
+        `  Elapsed Day   : Day ${curDay} (${clockState.phase.toUpperCase()})\n` +
+        `  Hijri Date    : Year ${clockState.year}, ${monthName} Day ${clockState.day}/${config.DAYS_PER_MONTH}\n` +
+        `  Weekday       : ${weekdayName} (${toJumuah === 0 ? "TODAY IS JUMU'AH!" : `${toJumuah}d until Jumu'ah`})\n` +
+        `  Ramadan       : ${toRamadan === 0 ? 'ACTIVE NOW (2.0x Barakah Surge)' : `in ${toRamadan}d`}\n` +
+        `  Hadiya Payday : in ${toPayday}d (next Hijri month rollover)`;
+      this._appendDevOutput(msg);
+      return { ok: true, action: 'hijri', tainted: false, message: msg };
+    }
+
+    if (cmd === '/forecast') {
+      if (!simState || !clockState) {
+        const msg = '[DIAG] No active weather simulation loaded.';
+        this._appendDevOutput(msg);
+        return { ok: true, action: 'forecast', tainted: false, message: msg };
+      }
+      const ev = simState.activeSeasonalEvent;
+      const sRules = simState.scenarioRules || {};
+      const rotation = sRules.frequentMonsoon
+        ? ['monsoon_winter', 'monsoon_winter', 'heatwave']
+        : sRules.examWeekBias
+          ? ['exam_week', 'monsoon_winter', 'exam_week', 'heatwave']
+          : ['monsoon_winter', 'heatwave', 'exam_week'];
+      const nextUp = rotation[(simState.seasonalSeq || 0) % rotation.length];
+      const curStr = ev
+        ? `${ev.weatherVisual || ev.type} (${Number(ev.daysRemaining || 0).toFixed(1)}d remaining)`
+        : calendar.isRamadan(clockState)
+          ? 'Clear Ramadan Skies (seasonal weather paused during Ramadan)'
+          : `Clear Skies (next event in ${Number(simState.seasonalCooldownDays || 0).toFixed(1)}d)`;
+      const msg =
+        `[DIAG — WEATHER FORECAST]\n` +
+        `  Current State : ${curStr}\n` +
+        `  Upcoming Next : ${nextUp}`;
+      this._appendDevOutput(msg);
+      return { ok: true, action: 'forecast', tainted: false, message: msg };
+    }
+
+    if (cmd === '/pulse') {
+      if (!simState) {
+        const msg = '[DIAG] No active simulation loaded.';
+        this._appendDevOutput(msg);
+        return { ok: true, action: 'pulse', tainted: false, message: msg };
+      }
+      const rates = simState.rates || {};
+      const flags = Object.entries(rates.diagnosticFlags || {})
+        .filter(([, v]) => Boolean(v))
+        .map(([k]) => k);
+      const drives = (scene?.structures || [])
+        .filter((s) => s.isPlayer && s.activeUpgradeDrive)
+        .map((s) => `${s.customName || s.defId}: ${Math.round(s.activeUpgradeDrive.collectedAmount)}/${s.activeUpgradeDrive.targetAmount}`);
+      const msg =
+        `[DIAG — COMMUNITY PULSE & ADAB]\n` +
+        `  Difficulty       : ${simState.difficulty.toUpperCase()} (${simState.difficultyLocked ? 'LOCKED' : 'FREE'})\n` +
+        `  Multipliers      : Ikhlas ${Number(rates.ikhlasMultiplier || 1).toFixed(2)}x | Example ${Number(rates.communityExampleFactor || 1).toFixed(2)}x | Revert ${Number(rates.newMuslimInspirationBonus || 1).toFixed(2)}x\n` +
+        `  Donation Fatigue : ${(simState.donationFatigueDays || 0) > 0 ? `${Number(simState.donationFatigueDays).toFixed(1)}d (-40% drive pledges)` : '0d (None)'}\n` +
+        `  Active Drives    : ${drives.length > 0 ? drives.join(', ') : 'None'}\n` +
+        `  Pulse Flags      : ${flags.length > 0 ? flags.join(', ') : 'All clear'}`;
+      this._appendDevOutput(msg);
+      return { ok: true, action: 'pulse', tainted: false, message: msg };
     }
 
     if (cmd === '/status') {
-      const prog = this._lastContext?.progression;
-      const resMode = this._lastContext?.resolutionMode || assets.getActiveResolutionMode() || 'hd';
+      const prog = ctx.progression;
+      const resMode = ctx.resolutionMode || assets.getActiveResolutionMode() || 'hd';
       const doneCount = Array.isArray(prog?.completedScenarios) ? prog.completedScenarios.length : 0;
+      const sealCount = Array.isArray(prog?.goldSeals) ? prog.goldSeals.length : 0;
+      const achCount = Array.isArray(prog?.achievements) ? prog.achievements.length : 0;
+      const tainted = Boolean(simState?.devCheatTainted || scenarios.isDevUnlockActive() || scenarios.isBuildFastActive());
       const msg =
-        `Version: v${config.GAME_VERSION} | Resolution: ${String(resMode).toUpperCase()}\n` +
-        `DevUnlock: ${scenarios.isDevUnlockActive() ? 'ACTIVE' : 'OFF'} | NoLimit: ${scenarios.isNoLimitActive() ? 'ACTIVE' : 'OFF'} | Saved Campaign: ${doneCount}/${scenarios.CAMPAIGN_SCENARIO_IDS.length} | Endless: ${scenarios.isEndlessUnlocked(prog) ? 'UNLOCKED' : 'LOCKED'}`;
+        `Version: v${config.GAME_VERSION} | Resolution: ${String(resMode).toUpperCase()} | Run Taint: ${tainted ? '[DEV TEST]' : 'CLEAN'}\n` +
+        `DevUnlock: ${scenarios.isDevUnlockActive() ? 'ACTIVE' : 'OFF'} | BuildFast: ${scenarios.isBuildFastActive() ? 'ON' : 'OFF'} | Campaign: ${doneCount}/13 | Gold Seals: ${sealCount}/13 | Milestones: ${achCount}/18`;
       this._appendDevOutput(msg);
-      return { ok: true, action: 'status', message: msg };
+      return { ok: true, action: 'status', tainted: false, message: msg };
     }
 
-    if (cmd === '/clear') {
+    if (cmd === '/cls') {
       const out = el('dev-console-output');
       if (out) out.textContent = '';
-      return { ok: true, action: 'clear', message: '' };
+      return { ok: true, action: 'cls', tainted: false, message: '' };
     }
 
     if (cmd === '/help') {
       const msg =
-        'Available commands:\n' +
-        '  /unlock <pass>   — Unlock all scenarios, Endless & building tiers\n' +
-        '  /no-limit <pass> — Unlock all scenarios + Unlimited (অসীম) funds in Endless Khidmah\n' +
-        '  /lock            — Disable dev unlock / no-limit & restore saved progression\n' +
-        '  /status          — Print version, unlock state & resolution tier\n' +
-        '  /clear           — Clear console log\n' +
-        '  /help            — List available commands';
+        `[!] ANTI-CHEAT WARNING [!]\n` +
+        `Running ANY Testing Cheat command marks the active run [DEV TEST] and disables Khidmah Milestones (Achievements) and Hard Mode Gold Seals until you run /resettest and start a fresh clean scenario.\n\n` +
+        `--- 1. SAFE DIAGNOSTIC COMMANDS (Clean — Does NOT taint run) ---\n` +
+        `  /fps             — Toggle live FPS / sprite count diagnostic pill\n` +
+        `  /ledger          — Print waqfTreasury, amanahPool, daily Sadaqah & Monthly Hadiya breakdown\n` +
+        `  /hijri           — Show current day, weekday/Jumu'ah countdown, Hijri date & Ramadan countdown\n` +
+        `  /forecast        — Show current & upcoming weather state\n` +
+        `  /pulse           — Inspect Community Pulse modifiers & Donation Fatigue timers\n` +
+        `  /status          — Print version, progression, Gold Seals & taint status\n` +
+        `  /cls             — Clear console output\n\n` +
+        `--- 2. TESTING CHEAT COMMANDS (Sets devCheatTainted = true [DEV TEST]) ---\n` +
+        `  /waqf <amount>   — Add test Waqf Treasury funds\n` +
+        `  /amanah <amount> — Add test ring-fenced Amanah Masjid funds\n` +
+        `  /jumuah          — Advance to Friday Jumu'ah tick\n` +
+        `  /ramadan         — Toggle / jump into Ramadan month\n` +
+        `  /storm           — Force severe monsoon storm weather\n` +
+        `  /clear           — Force clear skies weather\n` +
+        `  /buildfast       — Toggle instant construction & instant upgrade drives\n` +
+        `  /unlock          — Temporarily unlock all scenarios & building tiers\n` +
+        `  /resettest       — Clear temporary /unlock & /buildfast toggles before a fresh clean run`;
       this._appendDevOutput(msg);
-      return { ok: true, action: 'help', message: msg };
+      return { ok: true, action: 'help', tainted: false, message: msg };
     }
 
-    const unknown = `[ERR] Unknown command "${cmd}". Type /help for commands.`;
+    // =========================================================================
+    // 2. RESET TEMPORARY DEV TOGGLES (/resettest & /lock)
+    // =========================================================================
+
+    if (cmd === '/resettest' || cmd === '/lock') {
+      scenarios.setDevUnlockActive(false);
+      scenarios.setNoLimitActive(false);
+      scenarios.setBuildFastActive(false);
+      this.cb.onDevCheatAction?.({ type: 'resettest' });
+      this.cb.onDevUnlockChange?.(false);
+      this.refreshAllVisible(this._lastContext);
+      const stillTainted = Boolean(this._lastContext?.simState?.devCheatTainted);
+      const msg = stillTainted
+        ? '[OK] Temporary /unlock & /buildfast toggles cleared. Note: Current open city remains [DEV TEST]; start or restart a fresh scenario for a clean achievement-eligible run.'
+        : '[OK] Temporary /unlock & /buildfast toggles cleared. Ready for a clean run.';
+      this._appendDevOutput(msg);
+      return { ok: true, action: cmd === '/lock' ? 'locked' : 'resettest', message: msg };
+    }
+
+    // =========================================================================
+    // 3. FLAGGED TESTING CHEAT COMMANDS (Immediately taint active run [DEV TEST])
+    // =========================================================================
+
+    if (cmd === '/unlock') {
+      if (arg && arg !== 'dawah26') {
+        const err = '[ERR] Invalid passcode. Usage: /unlock';
+        this._appendDevOutput(err);
+        return { ok: false, action: 'bad_pass', message: err };
+      }
+      this._markActiveRunDevTainted();
+      scenarios.setDevUnlockActive(true);
+      this.cb.onDevUnlockChange?.(true);
+      this.refreshAllVisible(this._lastContext);
+      const msg = '[DEV TEST] Temporary unlock ENABLED: All 13 campaign scenarios, Endless Khidmah & 20 building tiers unlocked (Achievements & Gold Seals disabled).';
+      this._appendDevOutput(msg);
+      return { ok: true, action: 'unlocked', tainted: true, message: msg };
+    }
+
+    if (cmd === '/no-limit') {
+      if (arg !== 'dawah26') {
+        const err = '[ERR] Invalid passcode. Usage: /no-limit <pass>';
+        this._appendDevOutput(err);
+        return { ok: false, action: 'bad_pass', message: err };
+      }
+      this._markActiveRunDevTainted();
+      scenarios.setNoLimitActive(true);
+      this.cb.onDevUnlockChange?.(true);
+      this.refreshAllVisible(this._lastContext);
+      const msg = '[DEV TEST] No-Limit mode ENABLED: All scenarios unlocked & Endless Khidmah set to Unlimited (অসীম) funds (Achievements & Gold Seals disabled).';
+      this._appendDevOutput(msg);
+      return { ok: true, action: 'no_limit', tainted: true, message: msg };
+    }
+
+    if (cmd === '/waqf') {
+      const amount = Number(arg);
+      if (!arg || !Number.isFinite(amount) || amount === 0) {
+        const err = '[ERR] Usage: /waqf <amount> (e.g. /waqf 5000)';
+        this._appendDevOutput(err);
+        return { ok: false, action: 'bad_arg', message: err };
+      }
+      this._markActiveRunDevTainted();
+      if (this.cb.onDevCheatAction) {
+        const r = this.cb.onDevCheatAction({ type: 'waqf', amount });
+        if (!r?.ok) {
+          const err = '[ERR] No active scenario session. Start a scenario first.';
+          this._appendDevOutput(err);
+          return { ok: false, action: 'no_session', message: err };
+        }
+      } else if (simState) {
+        simState.funds = Math.max(0, Math.round(((simState.funds || 0) + amount) * 100) / 100);
+      }
+      this.refreshAllVisible(this._lastContext);
+      const msg = `[DEV TEST] Added ${i18n.formatMoney(amount, { showSign: true })} to Waqf Treasury. Run marked [DEV TEST].`;
+      this._appendDevOutput(msg);
+      return { ok: true, action: 'waqf', tainted: true, amount, message: msg };
+    }
+
+    if (cmd === '/amanah') {
+      const amount = Number(arg);
+      if (!arg || !Number.isFinite(amount) || amount === 0) {
+        const err = '[ERR] Usage: /amanah <amount> (e.g. /amanah 1500)';
+        this._appendDevOutput(err);
+        return { ok: false, action: 'bad_arg', message: err };
+      }
+      this._markActiveRunDevTainted();
+      if (this.cb.onDevCheatAction) {
+        const r = this.cb.onDevCheatAction({ type: 'amanah', amount });
+        if (!r?.ok) {
+          const err = '[ERR] No active scenario session. Start a scenario first.';
+          this._appendDevOutput(err);
+          return { ok: false, action: 'no_session', message: err };
+        }
+      } else if (simState) {
+        simState.amanahPool = Math.max(0, Math.round(((simState.amanahPool || 0) + amount) * 100) / 100);
+      }
+      this.refreshAllVisible(this._lastContext);
+      const msg = `[DEV TEST] Added ${i18n.formatMoney(amount, { showSign: true })} to ring-fenced Amanah Pool. Run marked [DEV TEST].`;
+      this._appendDevOutput(msg);
+      return { ok: true, action: 'amanah', tainted: true, amount, message: msg };
+    }
+
+    if (cmd === '/jumuah') {
+      this._markActiveRunDevTainted();
+      if (this.cb.onDevCheatAction) {
+        const r = this.cb.onDevCheatAction({ type: 'jumuah' });
+        if (!r?.ok) {
+          const err = '[ERR] No active scenario session. Start a scenario first.';
+          this._appendDevOutput(err);
+          return { ok: false, action: 'no_session', message: err };
+        }
+      } else if (clockState) {
+        clockState.day = config.JUMUAH_DAY;
+      }
+      this.refreshAllVisible(this._lastContext);
+      const msg = `[DEV TEST] Advanced calendar to Jumu'ah (Day ${config.JUMUAH_DAY} Morning). Run marked [DEV TEST].`;
+      this._appendDevOutput(msg);
+      return { ok: true, action: 'jumuah', tainted: true, message: msg };
+    }
+
+    if (cmd === '/ramadan') {
+      this._markActiveRunDevTainted();
+      if (this.cb.onDevCheatAction) {
+        const r = this.cb.onDevCheatAction({ type: 'ramadan' });
+        if (!r?.ok) {
+          const err = '[ERR] No active scenario session. Start a scenario first.';
+          this._appendDevOutput(err);
+          return { ok: false, action: 'no_session', message: err };
+        }
+      } else if (clockState) {
+        clockState.month = clockState.month === config.RAMADAN_MONTH ? 10 : config.RAMADAN_MONTH;
+        clockState.day = 1;
+      }
+      this.refreshAllVisible(this._lastContext);
+      const isRamNow = this._lastContext?.clockState?.month === config.RAMADAN_MONTH;
+      const msg = `[DEV TEST] Calendar ${isRamNow ? 'jumped into Ramadan (Month 9 Day 1)' : 'exited Ramadan (Month 10 Day 1)'}. Run marked [DEV TEST].`;
+      this._appendDevOutput(msg);
+      return { ok: true, action: 'ramadan', tainted: true, message: msg };
+    }
+
+    if (cmd === '/storm') {
+      this._markActiveRunDevTainted();
+      if (this.cb.onDevCheatAction) {
+        const r = this.cb.onDevCheatAction({ type: 'storm' });
+        if (!r?.ok) {
+          const err = '[ERR] No active scenario session. Start a scenario first.';
+          this._appendDevOutput(err);
+          return { ok: false, action: 'no_session', message: err };
+        }
+      } else if (simState) {
+        simState.activeSeasonalEvent = {
+          type: simulation.SEASONAL_EVENT_TYPES.MONSOON_WINTER,
+          daysRemaining: 3.0,
+          weatherVisual: 'monsoon',
+        };
+      }
+      this.refreshAllVisible(this._lastContext);
+      const msg = '[DEV TEST] Forced severe Monsoon Storm (3.0d). Run marked [DEV TEST].';
+      this._appendDevOutput(msg);
+      return { ok: true, action: 'storm', tainted: true, message: msg };
+    }
+
+    if (cmd === '/clear') {
+      this._markActiveRunDevTainted();
+      if (this.cb.onDevCheatAction) {
+        const r = this.cb.onDevCheatAction({ type: 'clear_weather' });
+        if (!r?.ok) {
+          const err = '[ERR] No active scenario session. Start a scenario first.';
+          this._appendDevOutput(err);
+          return { ok: false, action: 'no_session', message: err };
+        }
+      } else if (simState) {
+        simState.activeSeasonalEvent = null;
+      }
+      this.refreshAllVisible(this._lastContext);
+      const msg = '[DEV TEST] Forced clear skies (active weather cleared). Run marked [DEV TEST].';
+      this._appendDevOutput(msg);
+      return { ok: true, action: 'clear', tainted: true, message: msg };
+    }
+
+    if (cmd === '/buildfast') {
+      this._markActiveRunDevTainted();
+      let fastNow = false;
+      if (this.cb.onDevCheatAction) {
+        const r = this.cb.onDevCheatAction({ type: 'buildfast' });
+        if (r?.ok) {
+          fastNow = Boolean(this._lastContext?.simState?.buildFastActive || scenarios.isBuildFastActive());
+        } else {
+          fastNow = scenarios.setBuildFastActive(!scenarios.isBuildFastActive());
+        }
+      } else {
+        fastNow = scenarios.setBuildFastActive(!scenarios.isBuildFastActive());
+        if (simState) simState.buildFastActive = fastNow;
+      }
+      this.refreshAllVisible(this._lastContext);
+      const msg = `[DEV TEST] Instant construction & instant upgrade drives: ${fastNow ? 'ON' : 'OFF'}. Run marked [DEV TEST].`;
+      this._appendDevOutput(msg);
+      return { ok: true, action: 'buildfast', tainted: true, enabled: fastNow, message: msg };
+    }
+
+    const unknown = `[ERR] Unknown command "${cmd}". Type /help for Safe Diagnostics & Testing Cheats.`;
     this._appendDevOutput(unknown);
     return { ok: false, action: 'unknown', message: unknown };
   }
 
-  setBannerMessage(text, { autoDismissMs = 0 } = {}) {
+  setBannerMessage(text, { autoDismissMs = 0, targetBuilding = null } = {}) {
     const bar = el('tile-info-bar');
     const txt = el('tile-info-text');
+    this._bannerTargetBuilding = text ? targetBuilding || null : null;
     if (this._bannerTimer) {
       clearTimeout(this._bannerTimer);
       this._bannerTimer = null;
     }
     if (!bar || !txt) return;
+    bar.classList.toggle('is-clickable', Boolean(this._bannerTargetBuilding));
     if (!text) {
       txt.textContent = '';
       bar.classList.add('hidden');
@@ -2173,6 +3124,8 @@ export class GameUI {
     if (autoDismissMs > 0) {
       this._bannerTimer = setTimeout(() => {
         this._bannerTimer = null;
+        this._bannerTargetBuilding = null;
+        bar.classList.remove('is-clickable');
         bar.classList.add('hidden');
       }, autoDismissMs);
     }
@@ -2238,7 +3191,10 @@ export class GameUI {
 
     // Thumbnail & Title
     drawBuildingThumbnail(el('inspect-thumb'), building.spriteKey);
-    el('inspect-name').textContent = i18n.t(`buildings.${def.id}.name`);
+    el('inspect-name').textContent =
+      config.isPrayerSpaceId(def.id) && building.customName
+        ? `${building.customName} (${i18n.t(`buildings.${def.id}.name`)})`
+        : i18n.t(`buildings.${def.id}.name`);
 
     const tile = scene?.tiles?.[building.gy]?.[building.gx];
     const isNatureItem =
@@ -2601,6 +3557,7 @@ export class GameUI {
 
   openSettingsModal(ctx, { fromMainMenu = false } = {}) {
     if (ctx) this._lastContext = ctx;
+    this._settingsFromMainMenu = Boolean(fromMainMenu);
     this.restartArmed = false;
     this.resetAllArmed = false;
     el('menu-save-toast')?.classList.add('hidden');
@@ -2620,8 +3577,23 @@ export class GameUI {
     for (const b of document.querySelectorAll('.settings-lang-btn')) {
       b.classList.toggle('is-active', b.getAttribute('data-set-lang') === lang);
     }
+    const isDifficultyLockedInGame = Boolean(
+      !this._settingsFromMainMenu &&
+        ctx.currentScenario &&
+        !ctx.currentScenario.isEndless &&
+        (ctx.simState?.difficultyLocked ||
+          scenarios.CAMPAIGN_SCENARIO_IDS.includes(ctx.currentScenario.id) ||
+          ctx.currentScenario.isTutorial)
+    );
     for (const b of document.querySelectorAll('.settings-diff-btn')) {
       b.classList.toggle('is-active', b.getAttribute('data-set-diff') === diff);
+      b.disabled = isDifficultyLockedInGame;
+      b.classList.toggle('is-locked', isDifficultyLockedInGame);
+    }
+    const lockNote = el('settings-diff-lock-note');
+    if (lockNote) {
+      lockNote.textContent = i18n.t('settings.difficultyLockedNote');
+      lockNote.classList.toggle('hidden', !isDifficultyLockedInGame);
     }
     for (const b of document.querySelectorAll('.settings-ctrl-btn')) {
       b.classList.toggle('is-active', b.getAttribute('data-set-ctrl') === ctrl);
@@ -2699,6 +3671,10 @@ export class GameUI {
       const isTut = Boolean(currentScenario?.isTutorial);
       titleEl.textContent = i18n.t(isTut ? 'outcome.tutorialVictoryTitle' : 'outcome.victoryTitle');
       descEl.textContent = i18n.t(isTut ? 'outcome.tutorialVictoryDesc' : 'outcome.victoryDesc');
+      if (outcome.earnedGoldSeal) {
+        adviceEl.innerHTML = `${ICONS.sealStar} <strong>${i18n.t('scenario.goldSealEarnedBanner')}</strong>`;
+        adviceEl.classList.remove('hidden');
+      }
 
       if (isTut) {
         const s1Btn = document.createElement('button');
@@ -2838,6 +3814,7 @@ export class GameUI {
       'import-scenario-modal',
       'export-scenario-modal',
       'building-info-modal',
+      'achievements-modal',
       'dev-console-modal',
     ]) {
       el(id)?.classList.add('hidden');
@@ -3269,6 +4246,9 @@ export class GameUI {
     }
     if (!el('settings-modal')?.classList.contains('hidden')) {
       this._syncSettingsModalControls(this._lastContext);
+    }
+    if (!el('achievements-modal')?.classList.contains('hidden')) {
+      this.renderAchievementsModal(this._lastContext);
     }
     if (this.pendingEventConfig) {
       this.renderEventModalOptions();

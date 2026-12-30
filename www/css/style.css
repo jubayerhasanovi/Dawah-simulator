@@ -168,6 +168,21 @@ html[data-lang="bn"] body {
   color: var(--ink-dark);
 }
 
+.pill-gold-seal {
+  border-color: #fff3b8;
+  background: linear-gradient(135deg, #ffd859 0%, #c98a14 100%);
+  color: #161103;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.55),
+    0 0 8px rgba(244, 197, 83, 0.55);
+}
+
+.settings-lock-note {
+  margin-top: 4px;
+  color: #ffd86b !important;
+  font-weight: 700;
+}
+
 .pill-err {
   border-color: #d9534f;
   background: #3d1414;
@@ -291,12 +306,12 @@ html[data-lang="bn"] body {
 
 .menu-btn {
   width: 100%;
-  min-height: 46px;
+  min-height: 42px;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 2px;
-  padding: 6px 10px;
+  padding: 5px 10px;
   text-align: center;
   min-width: 0;
 }
@@ -425,6 +440,26 @@ body.lang-bn .stat-row {
   padding: 1px 4px;
   background: linear-gradient(135deg, rgba(21, 98, 71, 0.9), rgba(184, 131, 33, 0.4));
   box-shadow: inset 0 0 0 1px var(--gold-bright);
+}
+
+#chip-amanah .metric-val {
+  color: #bceeff;
+}
+
+#chip-amanah .metric-sub {
+  color: #7cd8ff;
+}
+
+#chip-amanah.has-arrears {
+  border-radius: 4px;
+  padding: 1px 4px;
+  background: rgba(184, 131, 33, 0.25);
+  box-shadow: inset 0 0 0 1px var(--gold-bright);
+}
+
+.tile-info-bar.is-clickable {
+  cursor: pointer;
+  border-color: var(--gold-bright);
 }
 
 .stat-lbl {
@@ -1339,20 +1374,6 @@ body.lang-bn .corner-standing-card {
   color: var(--sand-light);
 }
 
-.card-lease-ok {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  padding: 1px 4px;
-  font-size: 0.56rem;
-  font-weight: 700;
-  background: rgba(66, 224, 245, 0.18);
-  border: 1px solid #42e0f5;
-  border-radius: 4px;
-  color: #9cf4ff;
-}
-
 .card-discount {
   max-width: 100%;
   overflow: hidden;
@@ -1854,8 +1875,388 @@ body.lang-bn .corner-standing-card {
    ========================================================================= */
 
 .binfo-modal-card {
-  width: min(600px, 100%);
+  width: min(640px, 100%);
   gap: 10px;
+}
+
+/* Stylized 16:9 Masjid Interior Backdrop (Zero WebGL VRAM, Zero backdrop-filter blur) */
+.binfo-interior-banner {
+  position: relative;
+  width: 100%;
+  height: 118px;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1.5px solid var(--gold-dark);
+  background: #091318;
+  cursor: pointer;
+  transition: height 200ms ease, border-color 150ms ease;
+}
+
+.binfo-interior-banner:hover {
+  border-color: var(--gold-bright);
+}
+
+.binfo-interior-banner.is-expanded {
+  height: auto;
+  aspect-ratio: 16 / 9;
+  border-color: var(--gold-bright);
+}
+
+.binfo-interior-img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+  object-position: center 54%;
+  opacity: 0.62;
+  transition: opacity 200ms ease;
+}
+
+.binfo-interior-banner.is-expanded .binfo-interior-img {
+  opacity: 1;
+}
+
+.binfo-interior-gradient {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    180deg,
+    rgba(9, 17, 25, 0.28) 0%,
+    rgba(11, 59, 44, 0.62) 60%,
+    rgba(9, 17, 25, 0.92) 100%
+  );
+  transition: opacity 200ms ease;
+}
+
+.binfo-interior-banner.is-expanded .binfo-interior-gradient {
+  background: linear-gradient(
+    180deg,
+    rgba(9, 17, 25, 0.14) 0%,
+    rgba(9, 17, 25, 0.02) 55%,
+    rgba(9, 17, 25, 0.68) 100%
+  );
+}
+
+.binfo-interior-topbar {
+  position: absolute;
+  top: 7px;
+  left: 8px;
+  right: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  z-index: 2;
+}
+
+.binfo-interior-toggle-btn {
+  min-height: 26px;
+  padding: 2px 8px;
+  font-size: 0.66rem;
+}
+
+.binfo-interior-upgrades {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 7px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.binfo-interior-upg-pill {
+  font-size: 0.61rem;
+  padding: 1px 6px;
+}
+
+.binfo-tabs-bar {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.binfo-tab-btn {
+  width: 100%;
+  min-height: 32px;
+}
+
+.binfo-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.binfo-masjid-section {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 8px 10px;
+  border-radius: 7px;
+  background: rgba(9, 17, 25, 0.72);
+  border: 1px solid var(--emerald-bright);
+}
+
+.binfo-name-edit-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.binfo-name-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.binfo-masjid-name-input {
+  flex: 1 1 auto;
+  font-size: 0.75rem !important;
+}
+
+.confirm-masjid-name-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 3px;
+}
+
+.confirm-name-input {
+  max-width: 185px;
+  padding: 2px 6px !important;
+  font-size: 0.68rem !important;
+}
+
+.confirm-suggest-btn {
+  min-height: 25px;
+  padding: 2px 7px;
+  font-size: 0.65rem;
+}
+
+.binfo-masjid-ledger {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 5px;
+  border-top: 1px solid rgba(36, 148, 108, 0.35);
+}
+
+.binfo-hadiya-summary {
+  font-size: 0.73rem;
+  font-weight: 700;
+  color: #bceeff;
+}
+
+.binfo-hadiya-role {
+  font-size: 0.68rem;
+  color: var(--sand-light);
+  font-weight: 600;
+}
+
+.binfo-hadiya-tier-row {
+  margin-top: 2px;
+}
+
+.binfo-hadiya-note {
+  font-size: 0.67rem;
+  color: var(--muted-text);
+  line-height: 1.32;
+}
+
+.binfo-upgrades-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
+.binfo-amanah-toggle {
+  min-height: 26px;
+  padding: 2px 8px;
+  font-size: 0.66rem;
+}
+
+.binfo-fatigue-note {
+  padding: 6px 8px;
+  margin-bottom: 6px;
+  border-radius: 6px;
+  background: rgba(184, 131, 33, 0.2);
+  border-left: 3px solid var(--gold-bright);
+  font-size: 0.69rem;
+  color: var(--sand-light);
+  line-height: 1.34;
+}
+
+.binfo-active-drive {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px 10px;
+  margin-bottom: 7px;
+  border-radius: 7px;
+  background: rgba(11, 59, 44, 0.75);
+  border: 1.5px solid var(--gold-bright);
+}
+
+.binfo-drive-head {
+  font-size: 0.75rem;
+  font-weight: 800;
+  color: var(--gold-bright);
+}
+
+.binfo-drive-meta {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--ivory-text);
+}
+
+.upgrade-funding-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
+}
+
+/* =========================================================================
+   Khidmah Milestones (18 Halal Achievements) Grid & Live Unlock Toast
+   ========================================================================= */
+
+.achievements-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+@media (max-width: 560px) {
+  .achievements-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.achievement-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 8px 10px;
+  border-radius: 7px;
+  background: rgba(9, 17, 25, 0.72);
+  border: 1.5px solid rgba(158, 130, 89, 0.45);
+}
+
+.achievement-card.is-unlocked {
+  background: linear-gradient(135deg, rgba(11, 59, 44, 0.88), rgba(24, 58, 44, 0.92));
+  border-color: var(--gold-bright);
+  box-shadow: inset 0 0 0 1px rgba(244, 197, 83, 0.25);
+}
+
+.achievement-card.is-locked {
+  opacity: 0.76;
+}
+
+.achievement-icon-wrap {
+  flex: 0 0 34px;
+  width: 34px;
+  height: 34px;
+  border-radius: 7px;
+  display: grid;
+  place-items: center;
+  background: rgba(9, 17, 25, 0.88);
+  border: 1.5px solid var(--sand-dark);
+  color: var(--muted-text);
+}
+
+.achievement-card.is-unlocked .achievement-icon-wrap {
+  border-color: var(--gold-bright);
+  color: var(--gold-bright);
+  background: rgba(184, 131, 33, 0.2);
+}
+
+.achievement-body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.achievement-top-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+}
+
+.achievement-title {
+  font-size: 0.76rem;
+  color: var(--ivory-text);
+  line-height: 1.2;
+}
+
+.achievement-card.is-unlocked .achievement-title {
+  color: var(--gold-bright);
+}
+
+.achievement-desc {
+  margin: 0;
+  font-size: 0.69rem;
+  color: var(--sand-light);
+  line-height: 1.32;
+}
+
+.achievement-toast {
+  position: fixed;
+  top: max(12px, var(--safe-top));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 235;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px;
+  border: 2px solid var(--gold-bright);
+  background: linear-gradient(135deg, rgba(11, 59, 44, 0.96), rgba(16, 25, 43, 0.96));
+  box-shadow:
+    inset 0 0 0 1px rgba(244, 197, 83, 0.35),
+    0 6px 18px rgba(0, 0, 0, 0.75);
+}
+
+.achievement-toast-icon {
+  flex: 0 0 28px;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  color: var(--gold-bright);
+  background: rgba(184, 131, 33, 0.22);
+  border: 1px solid var(--gold-bright);
+}
+
+.achievement-toast-body {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.achievement-toast-kicker {
+  font-size: 0.63rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  color: #a8f0c6;
+  text-transform: uppercase;
+}
+
+.achievement-toast-title {
+  font-size: 0.8rem;
+  color: var(--gold-bright);
 }
 
 .binfo-header {
@@ -2046,10 +2447,22 @@ body.lang-bn .corner-standing-card {
 }
 
 .dev-console-card {
-  width: min(440px, 100%);
+  width: min(500px, 100%);
   background: #081217;
   border-color: var(--emerald-bright);
   gap: 8px;
+}
+
+.dev-console-warning {
+  padding: 6px 9px;
+  border-radius: 6px;
+  background: rgba(168, 51, 48, 0.24);
+  border: 1px solid #f4c553;
+  border-left: 3.5px solid #e69d38;
+  color: #ffe29e;
+  font-size: 0.68rem;
+  font-weight: 700;
+  line-height: 1.34;
 }
 
 .dev-console-title {

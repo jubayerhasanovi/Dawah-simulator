@@ -19,6 +19,7 @@ import {
   STORAGE_KEY_PREFIX,
 } from './config.js';
 import { CAMPAIGN_SCENARIO_IDS, TUTORIAL_SCENARIO_ID, isEndlessUnlocked } from './scenarios.js';
+import { isValidAchievementId } from './achievements.js';
 import { createDefaultSampleCustomScenarios } from './scenario_io.js';
 
 export const ACTIVE_SAVE_KEY = `${STORAGE_KEY_PREFIX}active_save`;
@@ -118,9 +119,11 @@ export function loadSettings(backend = null) {
 
   const rawDiff = parsed?.difficulty;
   const difficulty =
-    rawDiff === DIFFICULTY_MODES.CLASSIC
-      ? DIFFICULTY_MODES.CLASSIC
-      : DEFAULT_DIFFICULTY;
+    rawDiff === DIFFICULTY_MODES.HARD
+      ? DIFFICULTY_MODES.HARD
+      : rawDiff === DIFFICULTY_MODES.CLASSIC
+        ? DIFFICULTY_MODES.CLASSIC
+        : DEFAULT_DIFFICULTY;
 
   const rawRes = parsed?.resolutionMode;
   const resolutionMode =
@@ -174,6 +177,8 @@ export function getDefaultProgression() {
   return {
     version: SAVE_SCHEMA_VERSION,
     completedScenarios: [],
+    goldSeals: [],
+    achievements: [],
     endlessUnlocked: false,
     tutorialCompleted: false,
     firstLaunchSeen: false,
@@ -195,9 +200,25 @@ export function loadProgression(backend = null) {
       )
     )
   );
+  const goldSeals = Array.from(
+    new Set(
+      (Array.isArray(parsed.goldSeals) ? parsed.goldSeals : []).filter((id) =>
+        validIds.has(id)
+      )
+    )
+  );
+  const achievements = Array.from(
+    new Set(
+      (Array.isArray(parsed.achievements) ? parsed.achievements : []).filter((id) =>
+        isValidAchievementId(id)
+      )
+    )
+  );
   const next = {
     version: SAVE_SCHEMA_VERSION,
     completedScenarios: completed,
+    goldSeals,
+    achievements,
     endlessUnlocked: false,
     tutorialCompleted: Boolean(parsed.tutorialCompleted),
     firstLaunchSeen: Boolean(parsed.firstLaunchSeen),
@@ -215,9 +236,25 @@ export function saveProgression(progression, backend = null) {
       )
     )
   );
+  const goldSeals = Array.from(
+    new Set(
+      (Array.isArray(progression?.goldSeals) ? progression.goldSeals : []).filter(
+        (id) => validIds.has(id)
+      )
+    )
+  );
+  const achievements = Array.from(
+    new Set(
+      (Array.isArray(progression?.achievements) ? progression.achievements : []).filter((id) =>
+        isValidAchievementId(id)
+      )
+    )
+  );
   const next = {
     version: SAVE_SCHEMA_VERSION,
     completedScenarios: completed,
+    goldSeals,
+    achievements,
     endlessUnlocked: false,
     tutorialCompleted: Boolean(progression?.tutorialCompleted),
     firstLaunchSeen: Boolean(progression?.firstLaunchSeen),
@@ -227,13 +264,38 @@ export function saveProgression(progression, backend = null) {
   return next;
 }
 
-export function markScenarioCompleted(scenarioId, backend = null) {
+export function unlockAchievements(ids, backend = null) {
+  const list = Array.isArray(ids) ? ids : [ids];
+  const prog = loadProgression(backend);
+  let changed = false;
+  for (const id of list) {
+    if (isValidAchievementId(id) && !prog.achievements.includes(id)) {
+      prog.achievements.push(id);
+      changed = true;
+    }
+  }
+  return changed ? saveProgression(prog, backend) : prog;
+}
+
+export function markScenarioCompleted(scenarioId, optionsOrBackend = null, maybeBackend = null) {
+  const hasOpts =
+    optionsOrBackend &&
+    typeof optionsOrBackend === 'object' &&
+    typeof optionsOrBackend.getItem !== 'function';
+  const awardGoldSeal = hasOpts ? Boolean(optionsOrBackend.awardGoldSeal) : false;
+  const backend = hasOpts ? maybeBackend : optionsOrBackend;
+
   const prog = loadProgression(backend);
   if (scenarioId === TUTORIAL_SCENARIO_ID) {
     prog.tutorialCompleted = true;
     prog.firstLaunchSeen = true;
-  } else if (CAMPAIGN_SCENARIO_IDS.includes(scenarioId) && !prog.completedScenarios.includes(scenarioId)) {
-    prog.completedScenarios.push(scenarioId);
+  } else if (CAMPAIGN_SCENARIO_IDS.includes(scenarioId)) {
+    if (!prog.completedScenarios.includes(scenarioId)) {
+      prog.completedScenarios.push(scenarioId);
+    }
+    if (awardGoldSeal && !prog.goldSeals.includes(scenarioId)) {
+      prog.goldSeals.push(scenarioId);
+    }
   }
   return saveProgression(prog, backend);
 }
@@ -289,6 +351,12 @@ export function serializeGameState({
       constructionDaysRemaining: b.constructionDaysRemaining ?? b.constructionDaysLeft ?? 0,
       isPaused: Boolean(b.isPaused),
       upgradesPurchased: Array.isArray(b.upgradesPurchased) ? [...b.upgradesPurchased] : [],
+      activeUpgradeDrive: b.activeUpgradeDrive ? { ...b.activeUpgradeDrive } : null,
+      interiorVariant: Number.isInteger(b.interiorVariant) ? b.interiorVariant : null,
+      customName: b.customName || null,
+      hadiyaTier: b.hadiyaTier || null,
+      hadiyaArrears: b.hadiyaArrears ?? 0,
+      unpaidHadiyaDays: b.unpaidHadiyaDays ?? 0,
       isTemporaryEvent: Boolean(b.isTemporaryEvent),
       eventDurationDays: b.eventDurationDays ?? null,
       eventDaysRemaining: b.eventDaysRemaining ?? null,
@@ -306,6 +374,8 @@ export function serializeGameState({
     sim: simState
       ? {
           funds: simState.funds,
+          waqfTreasury: simState.funds,
+          amanahPool: simState.amanahPool ?? 0,
           popularity: simState.popularity,
           ikhlas: simState.ikhlas,
           ikhlas100Unlocked: Boolean(simState.ikhlas100Unlocked),
@@ -317,6 +387,26 @@ export function serializeGameState({
           _newFrac: simState._newFrac || 0,
           targetOldMuslimBenchmark: simState.targetOldMuslimBenchmark,
           difficulty: simState.difficulty,
+          difficultyLocked: Boolean(simState.difficultyLocked),
+          devCheatTainted: Boolean(simState.devCheatTainted),
+          buildFastActive: Boolean(simState.buildFastActive),
+          donationFatigueDays: simState.donationFatigueDays ?? 0,
+          lastCommunityDriveDay: simState.lastCommunityDriveDay ?? null,
+          hadUnpaidHadiyaArrears: Boolean(simState.hadUnpaidHadiyaArrears),
+          totalUnpaidHadiyaDaysEver: simState.totalUnpaidHadiyaDaysEver ?? 0,
+          minIkhlasReached: simState.minIkhlasReached ?? simState.ikhlas,
+          initialIkhlas: simState.initialIkhlas ?? simState.ikhlas,
+          reachedIkhlas95: Boolean(simState.reachedIkhlas95),
+          droppedBelow95After95: Boolean(simState.droppedBelow95After95),
+          droppedBelowStartIkhlas: Boolean(simState.droppedBelowStartIkhlas),
+          minWaqfReached: simState.minWaqfReached ?? simState.funds,
+          buildingsPlacedCount: simState.buildingsPlacedCount ?? 0,
+          clearedNatureTile: Boolean(simState.clearedNatureTile),
+          completedStormWithoutTrustLoss: Boolean(simState.completedStormWithoutTrustLoss),
+          activeStormStartTrust: simState.activeStormStartTrust ?? null,
+          activeStormLostTrust: Boolean(simState.activeStormLostTrust),
+          completedFullDriveUpgrade: Boolean(simState.completedFullDriveUpgrade),
+          completedGrandMasjidUpgradeInRamadan: Boolean(simState.completedGrandMasjidUpgradeInRamadan),
           unlockedBuildingIds: unlockedIds,
           completedEventsByType: { ...(simState.completedEventsByType || {}) },
           scenarioRules: { ...(simState.scenarioRules || {}) },

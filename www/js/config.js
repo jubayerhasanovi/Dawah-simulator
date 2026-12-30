@@ -3,7 +3,7 @@
  * Pure ES6 module — zero side effects, zero audio, strict 71-sprite dual-resolution catalog.
  */
 
-export const GAME_VERSION = '2.6.0';
+export const GAME_VERSION = '2.7.0';
 export const ALLOW_DEV_UNLOCK_ALL = false;
 export const STORAGE_KEY_PREFIX = 'icdt_v1_';
 
@@ -399,8 +399,204 @@ export const CITY_DEV_LOT_POOLS = Object.freeze({
 export const DIFFICULTY_MODES = Object.freeze({
   GUIDED: 'guided',
   CLASSIC: 'classic',
+  HARD: 'hard',
 });
 export const DEFAULT_DIFFICULTY = DIFFICULTY_MODES.GUIDED;
+
+export const HARD_MODE_STARTING_FUNDS_MULT = 0.78;
+export const HARD_MODE_UPKEEP_MULT = 1.2;
+
+// Prayer spaces & lazy-loaded HTML <img> interior illustrations (NEVER loaded into PixiJS VRAM)
+export const PRAYER_SPACE_IDS = Object.freeze([
+  'musalla',
+  'neighborhood_masjid',
+  'grand_masjid',
+]);
+
+const PRAYER_SPACE_ID_SET = new Set(PRAYER_SPACE_IDS);
+
+export function isPrayerSpaceId(defId) {
+  return PRAYER_SPACE_ID_SET.has(String(defId || ''));
+}
+
+export function computeDeterministicInteriorVariant(gx = 0, gy = 0) {
+  const x = Math.trunc(Number(gx) || 0);
+  const y = Math.trunc(Number(gy) || 0);
+  return (((x * 31 + y * 17) % 3) + 3) % 3;
+}
+
+export function resolveInteriorVariantIndex(building) {
+  if (
+    building &&
+    Number.isInteger(building.interiorVariant) &&
+    building.interiorVariant >= 0 &&
+    building.interiorVariant < 3
+  ) {
+    return building.interiorVariant;
+  }
+  return computeDeterministicInteriorVariant(building?.gx, building?.gy);
+}
+
+export const MASJID_INTERIORS_BY_BUILDING_ID = Object.freeze({
+  musalla: Object.freeze({
+    manifestKey: 'corner_musalla',
+    variants: Object.freeze([
+      Object.freeze({
+        index: 0,
+        id: 'corner_musalla_emerald_wood',
+        runtimePath: 'assets/interiors/corner_musalla_emerald_wood.webp',
+        themeEn: 'Emerald & Warm Timber',
+        themeBn: 'সবুজ ও কাঠের কারুকাজ',
+        accentHex: '#2E7D5B',
+      }),
+      Object.freeze({
+        index: 1,
+        id: 'corner_musalla_modern_teal',
+        runtimePath: 'assets/interiors/corner_musalla_modern_teal.webp',
+        themeEn: 'Sunlit Cream & Teal',
+        themeBn: 'আলোময় ক্রিম ও টিল',
+        accentHex: '#2A7B88',
+      }),
+      Object.freeze({
+        index: 2,
+        id: 'corner_musalla_terracotta_crimson',
+        runtimePath: 'assets/interiors/corner_musalla_terracotta_crimson.webp',
+        themeEn: 'Heritage Brick & Crimson',
+        themeBn: 'ঐতিহ্যবাহী ইট ও লাল গালিচা',
+        accentHex: '#9E3B33',
+      }),
+    ]),
+  }),
+  neighborhood_masjid: Object.freeze({
+    manifestKey: 'neighborhood_masjid',
+    variants: Object.freeze([
+      Object.freeze({
+        index: 0,
+        id: 'neighborhood_masjid_brick_emerald',
+        runtimePath: 'assets/interiors/neighborhood_masjid_brick_emerald.webp',
+        themeEn: 'Pillared Hall & Emerald',
+        themeBn: 'স্তম্ভযুক্ত হল ও সবুজ গালিচা',
+        accentHex: '#2C7A57',
+      }),
+      Object.freeze({
+        index: 1,
+        id: 'neighborhood_masjid_sage_teal',
+        runtimePath: 'assets/interiors/neighborhood_masjid_sage_teal.webp',
+        themeEn: 'Riverside Sage & Teal',
+        themeBn: 'সবুজ প্রান্তর ও টিল গালিচা',
+        accentHex: '#3B8C82',
+      }),
+      Object.freeze({
+        index: 2,
+        id: 'neighborhood_masjid_terracotta_crimson',
+        runtimePath: 'assets/interiors/neighborhood_masjid_terracotta_crimson.webp',
+        themeEn: 'Terracotta Brick & Crimson',
+        themeBn: 'লাল ইট ও মেরুন গালিচা',
+        accentHex: '#9C3A32',
+      }),
+    ]),
+  }),
+  grand_masjid: Object.freeze({
+    manifestKey: 'grand_jame_masjid',
+    variants: Object.freeze([
+      Object.freeze({
+        index: 0,
+        id: 'grand_masjid_marble_emerald',
+        runtimePath: 'assets/interiors/grand_masjid_marble_emerald.webp',
+        themeEn: 'Grand Dome & Emerald',
+        themeBn: 'মহাগম্বুজ ও সবুজ গালিচা',
+        accentHex: '#277454',
+      }),
+      Object.freeze({
+        index: 1,
+        id: 'grand_masjid_marble_teal',
+        runtimePath: 'assets/interiors/grand_masjid_marble_teal.webp',
+        themeEn: 'Sunlit Marble & Turquoise',
+        themeBn: 'মার্বেল ও ফিরোজা গালিচা',
+        accentHex: '#2E838F',
+      }),
+      Object.freeze({
+        index: 2,
+        id: 'grand_masjid_terracotta_crimson',
+        runtimePath: 'assets/interiors/grand_masjid_terracotta_crimson.webp',
+        themeEn: 'Imperial Brick & Crimson',
+        themeBn: 'ঐতিহ্যবাহী গম্বুজ ও লাল গালিচা',
+        accentHex: '#8F322B',
+      }),
+    ]),
+  }),
+});
+
+export function getMasjidInteriorSpec(defId, variantIndex = 0) {
+  const entry = MASJID_INTERIORS_BY_BUILDING_ID[defId];
+  if (!entry) return null;
+  const idx = ((Math.trunc(Number(variantIndex) || 0) % 3) + 3) % 3;
+  return entry.variants[idx] || entry.variants[0];
+}
+
+// Ring-fenced Amanah Ledger, Daily Sadaqah & Monthly Staff Hadiya constants
+export const HADIYA_TIERS = Object.freeze({
+  MODEST: 'modest',
+  GENEROUS: 'generous',
+});
+
+export const MONTHLY_HADIYA_BASE_BY_ID = Object.freeze({
+  musalla: 120,
+  neighborhood_masjid: 350,
+  grand_masjid: 750,
+});
+
+export const GENEROUS_HADIYA_COST_MULT = 1.4;
+export const GENEROUS_HADIYA_TRUST_MULT = 1.25;
+export const GENEROUS_HADIYA_DAWAH_AURA_BONUS = 0.15;
+export const HADIYA_GRACE_DAYS = 6;
+
+export const DAILY_SADAQAH_BASE_BY_ID = Object.freeze({
+  musalla: 32,
+  neighborhood_masjid: 92,
+  grand_masjid: 195,
+});
+
+export const JUMUAH_SADAQAH_MULT_BY_ID = Object.freeze({
+  musalla: 2.2,
+  neighborhood_masjid: 2.6,
+  grand_masjid: 3.2,
+});
+
+export const RAMADAN_SADAQAH_MULT = 2.0;
+
+// Upgrade Funding Modes & Donation Fatigue (Masjid Adab)
+export const UPGRADE_FUNDING_MODES = Object.freeze({
+  WAQF_100: 'waqf_100',
+  SPLIT_50_50: 'split_50_50',
+  DRIVE_100: 'drive_100',
+});
+
+export const DONATION_FATIGUE_COOLDOWN_DAYS = 6;
+export const DONATION_FATIGUE_DURATION_DAYS = 5;
+export const DONATION_FATIGUE_RATE_MULT = 0.6;
+export const MASJID_NAME_MAX_LEN = 36;
+
+export const SUGGESTED_MASJID_NAMES = Object.freeze([
+  Object.freeze({ en: 'Masjid Al-Noor', bn: 'মসজিদ আল-নূর' }),
+  Object.freeze({ en: 'Baitul Aman', bn: 'বাইতুল আমান' }),
+  Object.freeze({ en: 'Masjid-e-Taqwa', bn: 'মসজিদে তাকওয়া' }),
+  Object.freeze({ en: 'Darus Salam', bn: 'দারুস সালাম' }),
+  Object.freeze({ en: 'Baitul Falah', bn: 'বাইতুল ফালাহ' }),
+  Object.freeze({ en: 'Masjid Al-Huda', bn: 'মসজিদ আল-হুদা' }),
+  Object.freeze({ en: 'Baitur Rahman', bn: 'বাইতুর রহমান' }),
+  Object.freeze({ en: 'Baitul Mamur', bn: 'বাইতুল মামুর' }),
+  Object.freeze({ en: 'Masjid Al-Furqan', bn: 'মসজিদ আল-ফুরকান' }),
+  Object.freeze({ en: 'Masjid Al-Ikhlas', bn: 'মসজিদ আল-ইখলাস' }),
+  Object.freeze({ en: 'Baitus Shakur', bn: 'বাইতুশ শাকুর' }),
+  Object.freeze({ en: 'Masjid-e-Quba', bn: 'মসজিদে কুবা' }),
+  Object.freeze({ en: 'Baitul Karim', bn: 'বাইতুল কারীম' }),
+  Object.freeze({ en: 'Masjid Al-Abrar', bn: 'মসজিদ আল-আবরার' }),
+  Object.freeze({ en: 'Darul Huda', bn: 'দারুল হুদা' }),
+  Object.freeze({ en: 'Baitus Salam', bn: 'বাইতুস সালাম' }),
+  Object.freeze({ en: 'Masjid Al-Firdaus', bn: 'মসজিদ আল-ফিরদাউস' }),
+  Object.freeze({ en: 'Baitul Haque', bn: 'বাইতুল হক' }),
+]);
 
 // Control modes
 export const CONTROL_MODES = Object.freeze({
