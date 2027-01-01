@@ -1655,6 +1655,126 @@ body.lang-bn .corner-standing-card {
   color: var(--ivory-text);
 }
 
+.guide-hub-card {
+  width: min(820px, 100%);
+  gap: 10px;
+}
+
+.guide-hub-card > * {
+  flex-shrink: 0;
+}
+
+.guide-hub-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.guide-hub-tab-btn {
+  width: 100%;
+  min-height: 34px;
+}
+
+.guide-hub-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.guide-tut-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.guide-tut-card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 12px;
+  background: rgba(9, 17, 25, 0.78);
+  border: 2px solid var(--emerald-bright);
+  border-radius: 8px;
+  box-shadow: inset 0 1px 0 rgba(244, 197, 83, 0.14);
+}
+
+.guide-tut-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.guide-tut-title {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--gold-bright);
+  line-height: 1.25;
+}
+
+.guide-tut-list {
+  margin: 0;
+  padding-left: 17px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.73rem;
+  color: var(--ivory-text);
+  line-height: 1.35;
+  flex: 1 1 auto;
+}
+
+.guide-docs-layout {
+  display: grid;
+  grid-template-columns: 205px minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+}
+
+.guide-doc-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.guide-doc-tab {
+  justify-content: flex-start;
+  text-align: left;
+  min-height: 33px;
+  font-size: 0.72rem;
+  padding: 5px 9px;
+}
+
+.guide-doc-tab.is-active {
+  border-color: var(--gold-bright);
+  background: var(--emerald-mid);
+  color: #fff6d1;
+}
+
+.guide-doc-reader {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  background: rgba(9, 17, 25, 0.76);
+  border: 1.5px solid var(--emerald-mid);
+  border-radius: 8px;
+}
+
+.guide-doc-heading {
+  margin: 0;
+  font-size: 0.92rem;
+  color: var(--gold-bright);
+}
+
+.guide-doc-lead {
+  margin: 0;
+  font-size: 0.76rem;
+  color: var(--ivory-text);
+  line-height: 1.4;
+}
+
 .guide-grid {
   display: grid;
   grid-template-columns: 1fr;
@@ -1663,22 +1783,49 @@ body.lang-bn .corner-standing-card {
 
 .guide-item {
   padding: 8px 10px;
-  background: rgba(9, 17, 25, 0.7);
+  background: rgba(11, 40, 32, 0.56);
   border-left: 3px solid var(--gold-bright);
   border-radius: 6px;
 }
 
 .guide-item strong {
   display: block;
-  font-size: 0.82rem;
+  font-size: 0.8rem;
   color: var(--gold-bright);
   margin-bottom: 3px;
 }
 
 .guide-item p {
   margin: 0;
-  font-size: 0.75rem;
+  font-size: 0.74rem;
   color: var(--sand-light);
+  line-height: 1.38;
+}
+
+.guide-tip-box {
+  padding: 7px 10px;
+  border-radius: 6px;
+  background: rgba(21, 98, 71, 0.34);
+  border: 1px solid var(--emerald-bright);
+  font-size: 0.73rem;
+  color: #c6fae0;
+  line-height: 1.36;
+}
+
+@media (max-width: 720px) {
+  .guide-tut-cards {
+    grid-template-columns: 1fr;
+  }
+  .guide-docs-layout {
+    grid-template-columns: 1fr;
+  }
+  .guide-doc-nav {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+  .guide-doc-tab {
+    flex: 1 1 calc(50% - 4px);
+  }
 }
 
 /* =========================================================================
@@ -1687,11 +1834,12 @@ body.lang-bn .corner-standing-card {
 
 .tutorial-callout {
   position: absolute;
-  left: max(10px, var(--safe-left));
-  bottom: 10px;
+  left: max(16px, var(--safe-left));
+  bottom: 16px;
   max-width: 310px;
-  width: min(310px, calc(100% - 20px));
+  width: min(310px, calc(100% - 32px));
   z-index: 32;
+  pointer-events: auto;
   padding: 7px 9px;
   display: flex;
   flex-direction: column;
@@ -1700,6 +1848,21 @@ body.lang-bn .corner-standing-card {
   border: 2px solid var(--gold-bright);
   border-radius: 8px;
   box-shadow: inset 0 0 0 1px var(--emerald-bright), 0 4px 12px rgba(0, 0, 0, 0.65);
+}
+
+.tutorial-callout.hidden {
+  display: none !important;
+  pointer-events: none !important;
+}
+
+.tutorial-callout.is-over-modal {
+  position: fixed;
+  z-index: 96;
+}
+
+.tutorial-ui-arrow.is-over-modal {
+  position: fixed;
+  z-index: 97;
 }
 
 .tutorial-header {
@@ -1797,8 +1960,6 @@ body.lang-bn .corner-standing-card {
     0 0 0 3px rgba(255, 216, 77, 0.52),
     0 0 15px rgba(244, 197, 83, 0.85) !important;
   animation: tutorialPulse 0.85s ease-in-out infinite alternate;
-  position: relative;
-  z-index: 34;
 }
 
 @keyframes tutorialPulse {
@@ -1819,9 +1980,13 @@ body.lang-bn .corner-standing-card {
   width: 28px;
   height: 28px;
   z-index: 35;
-  pointer-events: none;
+  pointer-events: none !important;
   transform-origin: 50% 50%;
   filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.78));
+}
+
+.tutorial-ui-arrow * {
+  pointer-events: none !important;
 }
 
 .portrait-blocker {
@@ -1867,7 +2032,7 @@ body.lang-bn .corner-standing-card {
   font-weight: 700;
   color: var(--muted-text);
   letter-spacing: 0.04em;
-  cursor: pointer;
+  user-select: none;
 }
 
 /* =========================================================================
@@ -1875,21 +2040,36 @@ body.lang-bn .corner-standing-card {
    ========================================================================= */
 
 .binfo-modal-card {
+  position: relative;
+  isolation: isolate;
   width: min(640px, 100%);
   gap: 10px;
+}
+
+.binfo-modal-card > * {
+  flex-shrink: 0;
+}
+
+.binfo-modal-card.has-interior-backdrop {
+  background: linear-gradient(180deg, rgba(10, 38, 30, 0.96) 0%, rgba(18, 29, 46, 0.98) 46%, var(--night-slate) 100%);
 }
 
 /* Stylized 16:9 Masjid Interior Backdrop (Zero WebGL VRAM, Zero backdrop-filter blur) */
 .binfo-interior-banner {
   position: relative;
+  z-index: 1;
+  isolation: isolate;
+  flex: 0 0 auto;
+  flex-shrink: 0;
   width: 100%;
-  height: 118px;
+  height: 142px;
+  min-height: 142px;
   border-radius: 8px;
   overflow: hidden;
   border: 1.5px solid var(--gold-dark);
-  background: #091318;
+  background: linear-gradient(135deg, #081814 0%, #0b2d23 100%);
   cursor: pointer;
-  transition: height 200ms ease, border-color 150ms ease;
+  transition: border-color 150ms ease;
 }
 
 .binfo-interior-banner:hover {
@@ -1898,43 +2078,51 @@ body.lang-bn .corner-standing-card {
 
 .binfo-interior-banner.is-expanded {
   height: auto;
+  min-height: 180px;
   aspect-ratio: 16 / 9;
   border-color: var(--gold-bright);
 }
 
 .binfo-interior-img {
+  position: relative;
+  z-index: 1;
   width: 100%;
   height: 100%;
   display: block;
   object-fit: cover;
   object-position: center 54%;
-  opacity: 0.62;
-  transition: opacity 200ms ease;
+  opacity: 0.74;
+  transition: opacity 180ms ease;
 }
 
 .binfo-interior-banner.is-expanded .binfo-interior-img {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
   opacity: 1;
 }
 
 .binfo-interior-gradient {
   position: absolute;
   inset: 0;
+  z-index: 2;
   pointer-events: none;
   background: linear-gradient(
     180deg,
-    rgba(9, 17, 25, 0.28) 0%,
-    rgba(11, 59, 44, 0.62) 60%,
-    rgba(9, 17, 25, 0.92) 100%
+    rgba(9, 17, 25, 0.22) 0%,
+    rgba(11, 59, 44, 0.56) 60%,
+    rgba(9, 17, 25, 0.90) 100%
   );
-  transition: opacity 200ms ease;
+  transition: opacity 180ms ease;
 }
 
 .binfo-interior-banner.is-expanded .binfo-interior-gradient {
   background: linear-gradient(
     180deg,
-    rgba(9, 17, 25, 0.14) 0%,
-    rgba(9, 17, 25, 0.02) 55%,
-    rgba(9, 17, 25, 0.68) 100%
+    rgba(9, 17, 25, 0.12) 0%,
+    rgba(9, 17, 25, 0.0) 58%,
+    rgba(9, 17, 25, 0.66) 100%
   );
 }
 
@@ -1947,7 +2135,7 @@ body.lang-bn .corner-standing-card {
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  z-index: 2;
+  z-index: 3;
 }
 
 .binfo-interior-toggle-btn {
@@ -1964,7 +2152,7 @@ body.lang-bn .corner-standing-card {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
-  z-index: 2;
+  z-index: 3;
   pointer-events: none;
 }
 

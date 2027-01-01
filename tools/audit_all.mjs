@@ -1011,13 +1011,14 @@ function findOpenSpots(scene, size, count = 1) {
   recordPass('4.6 Controls, Ghost Drag, Foley Settings & Weather Variants', 'Verified Auto/Touch/Mouse gating, draggable ghost controller, findNearestValidPlacement, independent SFX/Rain/Weather persistence, and weatherVisual variants.');
 }
 
-// 4.7 All 15 Organic Maps (incl. Scenario 0 & s1..s13), 71-Sprite Integration, Coastal Sea, Spacing, Canals & Day-1 Milestones
+// 4.7 All 16 Organic Maps (incl. Tutorial 0, Tutorial 0.5 & s1..s13), 71-Sprite Integration, Coastal Sea, Spacing, Canals & Day-1 Milestones
 {
   const scenariosList = scenarios.getAllScenarios();
-  assert.equal(scenariosList.length, 15, 'Expected Scenario 0 + 13 campaign scenarios + Endless Sandbox');
+  assert.equal(scenariosList.length, 16, 'Expected Tutorial 0 + Tutorial 0.5 + 13 campaign scenarios + Endless Sandbox');
 
   const expectedSizes = {
     tutorial_0: 22,
+    tutorial_0_5: 22,
     s1: 26,
     s2: 28,
     s3: 28,
@@ -1036,6 +1037,16 @@ function findOpenSpots(scene, size, count = 1) {
   const usedCityKeys = new Set();
   const TALL_SET = new Set(['city_apartment', 'city_dhaka_flat', 'city_office_tall']);
   const UTIL_SET = new Set(['city_water_tower', 'city_bus_stop', 'city_electric_substation', 'city_waste_depot']);
+  const CONTIGUOUS_NATURE_SET = new Set([
+    'nat_mountain_peak',
+    'nat_hill_green',
+    'nat_tea_garden',
+    'nat_paddy_field',
+    'nat_bamboo_grove',
+    'nat_mangrove_cluster',
+    'nat_beach_palm',
+    'nat_rock_outcrop',
+  ]);
 
   for (const sc of scenariosList) {
     assert.equal(sc.size, expectedSizes[sc.id], `Unexpected map size for ${sc.id}`);
@@ -1093,6 +1104,7 @@ function findOpenSpots(scene, size, count = 1) {
       }
     }
     for (const [k, s] of occMap) {
+      if (CONTIGUOUS_NATURE_SET.has(s.spriteKey)) continue;
       const [x, y] = k.split(',').map(Number);
       for (const [dx, dy] of [[1, 0], [0, 1]]) {
         const n = occMap.get(`${x + dx},${y + dy}`);
@@ -2840,6 +2852,106 @@ function findOpenSpots(scene, size, count = 1) {
     0,
     'Scenario 0 Tutorial must NEVER unlock achievements'
   );
+  assert.equal(
+    achievements.evaluateAchievements({
+      scenarioDef: scenarios.getScenarioDef('tutorial_0_5'),
+      scene: sc10,
+      simState: s10,
+      clockState: { month: 9, day: 1, totalDaysElapsed: 5 },
+      progression: storage.getDefaultProgression(),
+      isVictory: true,
+    }).length,
+    0,
+    'Scenario 0.5 Tutorial must NEVER unlock achievements'
+  );
+
+  // 10.6 Pass 2 Verification: Clean Interior Toggle Label, Leased Musalla -> Empty Rent Lot,
+  //      Continuous Seconds Build Timer, Graphics Quality DPR Caps, Biome Sanity & Dev Console Guards
+  assert.equal(/16:9|১৬:৯/.test(i18n.t('masjid.viewInteriorBtn', null, 'en')), false, 'EN interior toggle must not show technical 16:9');
+  assert.equal(/16:9|১৬:৯/.test(i18n.t('masjid.viewInteriorBtn', null, 'bn')), false, 'BN interior toggle must not show technical ১৬:৯');
+  assert.equal(/DEV TEST/i.test(i18n.t('ach.gatingNote', null, 'en')), false, 'Public milestones note must keep Dev Test secret');
+  assert.equal(/DEV TEST/i.test(i18n.t('ach.gatingNote', null, 'bn')), false, 'Public BN milestones note must keep Dev Test secret');
+
+  // Leased Musalla vacating -> Empty Rent Lot (not raw grass)
+  const musallaDef = placement.getBuildingDef('musalla');
+  const open1x1 = sc10.tiles.flat().find((t) => t.terrain === 'empty_land' && !t.occupiedBy && !t.slotType);
+  assert.ok(open1x1, 'Expected open 1x1 grass tile on s1');
+  const musPlace = placement.placeBuilding(sc10, musallaDef, open1x1.gx, open1x1.gy);
+  assert.equal(musPlace.ok, true);
+  assert.ok(musPlace.building.remainingBuildSeconds > 0, 'New placement must initialize continuous remainingBuildSeconds');
+
+  // Continuous seconds timer must NOT finish after 1 second (fixes 19s midnight skip)
+  const almostDone = placement.advanceBuildingTimersSeconds(sc10, 1.0);
+  assert.equal(almostDone.completedConstructions.length, 0, '1 elapsed in-game second must not prematurely finish construction');
+  assert.equal(musPlace.building.isConstructing, true);
+  const fullDone = placement.advanceBuildingTimersSeconds(sc10, musPlace.building.totalBuildSeconds + 1);
+  assert.ok(fullDone.completedConstructions.some((b) => b.id === musPlace.building.id), 'Full elapsed build seconds must complete construction');
+  assert.equal(musPlace.building.isConstructing, false);
+
+  // Vacating Corner Musalla converts tile into empty_rent_lot; Neighborhood Masjid cannot be vacated/demolished
+  assert.equal(placement.removeBuilding(sc10, masjid10.id, { enforceWaqfProtection: true }), null, 'Permanent Waqf masjid must never be demolished or vacated');
+  const vacRes = placement.endLeaseToEmptyRentLot(sc10, musPlace.building.id);
+  assert.ok(vacRes && vacRes.id === musPlace.building.id, 'endLeaseToEmptyRentLot must vacate leased Musalla');
+  assert.equal(sc10.tiles[open1x1.gy][open1x1.gx].slotType, 'empty_rent_lot', 'Vacated Corner Musalla must leave an Empty Rent Lot');
+
+  // Two-Level Eid Celebrations (Tier 1 < 80%, Tier 2 >= 80% clears Donation Fatigue)
+  s10.donationFatigueDays = 4;
+  s10.oldMuslims = 45;
+  s10.newMuslims = 10;
+  const eidTier1 = simulation.triggerEidCelebration(sc10, s10, { month: 10, day: 1, totalDaysElapsed: 30 });
+  assert.equal(eidTier1.tier, 1);
+  assert.equal(s10.donationFatigueDays, 0, 'Eid celebration must clear active Donation Fatigue');
+  const eidTier2 = simulation.triggerEidCelebration(sc10, s10, { month: 12, day: 10, totalDaysElapsed: 60 }, { overrideMuslimPercent: 85 });
+  assert.equal(eidTier2.tier, 2, '80%+ Muslim share must trigger Tier 2 Mahalla-Wide Eid');
+
+  // Graphics Quality DPR caps
+  const prevWinDpr = globalThis.window;
+  globalThis.window = { devicePixelRatio: 3.0 };
+  const dprTester = new IsometricRenderer(null, { mapWidth: 22, mapHeight: 22, graphicsQuality: 'low' });
+  assert.equal(dprTester.resolveEffectiveDpr(), 1.0);
+  dprTester.graphicsQuality = 'balanced';
+  assert.equal(dprTester.resolveEffectiveDpr(), 1.35);
+  dprTester.graphicsQuality = 'high';
+  assert.equal(dprTester.resolveEffectiveDpr(), 2.0);
+  globalThis.window = prevWinDpr;
+
+  // Dev Console Context Guards when no active scenario is loaded + /buildfast bundled in /no-limit
+  const prevDocGuard = globalThis.document;
+  globalThis.document = {
+    getElementById: () => null,
+    querySelectorAll: () => [],
+    addEventListener: () => {},
+    documentElement: { lang: 'en', setAttribute() {} },
+  };
+  const guardUi = new GameUI({});
+  for (const runCmd of ['/waqf 500', '/amanah 500', '/jumuah', '/ramadan', '/eid', '/storm', '/clear', '/ledger', '/hijri', '/forecast', '/pulse']) {
+    const gRes = guardUi.executeDevCommand(runCmd, {});
+    assert.equal(gRes.ok, false, `${runCmd} without active scenario must be blocked`);
+    assert.equal(gRes.message, 'Load a scenario first to run this command');
+  }
+  const nlRes = guardUi.executeDevCommand('/no-limit dawah26', {});
+  assert.equal(nlRes.ok && scenarios.isNoLimitActive() && scenarios.isBuildFastActive(), true, '/no-limit dawah26 must auto-enable /buildfast');
+  const rtRes = guardUi.executeDevCommand('/resettest', {});
+  assert.equal(rtRes.ok && !scenarios.isNoLimitActive() && !scenarios.isBuildFastActive() && !scenarios.isDevUnlockActive(), true, '/resettest must cleanly disable both');
+  globalThis.document = prevDocGuard;
+
+  // Biome & Prop Sanity across all campaign scenarios: highland props only on s2/s13/endless; arches adjacent to road/plaza
+  const highlandAllowed = new Set(['s2', 's13', 'endless']);
+  for (const scDef of scenarios.getAllScenarios()) {
+    const bScene = scenarios.buildScenarioScene(scDef.id);
+    for (const st of bScene.structures) {
+      if (['nat_mountain_peak', 'nat_tea_garden', 'nat_waterfall_cliff'].includes(st.spriteKey)) {
+        assert.equal(highlandAllowed.has(scDef.id), true, `${scDef.id} must not contain highland prop ${st.spriteKey}`);
+      }
+      if (st.spriteKey === 'city_flower_garden') {
+        const hasRoadOrPlaza = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => {
+          const t = bScene.tiles[st.gy + dy]?.[st.gx + dx];
+          return t && (t.terrain === 'road' || t.terrain === 'plaza');
+        });
+        assert.equal(hasRoadOrPlaza, true, `${scDef.id} wooden arch at (${st.gx},${st.gy}) must sit adjacent to road/plaza`);
+      }
+    }
+  }
 
   recordPass(
     '10. v2.7.0 Masjid Interiors, Amanah Ledger, Monthly Hadiya, Upgrades, Hard Mode, 18 Milestones & Anti-Cheat',

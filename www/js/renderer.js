@@ -22,10 +22,14 @@ import {
   FACING_DIRECTIONS,
   FRAME_INDEX,
   getResolutionTileMetrics,
+  GRAPHICS_QUALITY_MODES,
+  isPrayerSpaceId,
   LANGUAGES,
   MAX_ZOOM,
   MIN_ZOOM,
+  normalizeGraphicsQuality,
   PALETTE,
+  RESIDENTIAL_SPRITE_KEYS,
   RESOLUTION_MODES,
 } from './config.js';
 import { getManifest, isAssetsLoaded, getSpriteImage } from './assets.js';
@@ -79,6 +83,23 @@ export function isGroundFlushSprite(spriteKey) {
 function clampPulseAlpha(val) {
   if (!Number.isFinite(val)) return 0.65;
   return Math.max(0.30, Math.min(0.92, val));
+}
+
+const TEA_GARDEN_TINT_VARIANTS = Object.freeze([0xffffff, 0xf3faf1, 0xeaf5e8]);
+
+function multiplyHexTint(tintA, tintB) {
+  if (tintA === 0xffffff) return tintB;
+  if (tintB === 0xffffff) return tintA;
+  const ar = (tintA >> 16) & 0xff;
+  const ag = (tintA >> 8) & 0xff;
+  const ab = tintA & 0xff;
+  const br = (tintB >> 16) & 0xff;
+  const bg = (tintB >> 8) & 0xff;
+  const bb = tintB & 0xff;
+  const rr = Math.round((ar * br) / 255);
+  const rg = Math.round((ag * bg) / 255);
+  const rb = Math.round((ab * bb) / 255);
+  return (rr << 16) | (rg << 8) | rb;
 }
 
 function hexStringToNumber(hex, fallback = 0xffffff) {
@@ -663,6 +684,7 @@ export class IsometricRenderer {
 
     this.popups = [];
     this.weatherEnabled = true;
+    this.graphicsQuality = normalizeGraphicsQuality(options.graphicsQuality) || GRAPHICS_QUALITY_MODES.HIGH;
     this._animTimeSec = 0;
     this._trafficClockSec = 0;
     this._waterClockSec = 0;
@@ -720,6 +742,9 @@ export class IsometricRenderer {
     this._mistSprites = [];
     this._glintSprites = [];
     this._gleamSprites = [];
+    this._eidMoteSprites = [];
+    this._walkingReachTag = null;
+    this._hoverGfx = null;
     this._selectionGfx = null;
     this._dragCueGfx = null;
     this._tutorialArrowSprite = null;
@@ -733,6 +758,7 @@ export class IsometricRenderer {
     this._lastHorizonRimTint = 0xffffff;
     this._atmoNightRect = null;
     this._atmoWeatherRect = null;
+    this._atmoEidRect = null;
     this._lastBackdropNight = null;
     this._lastWaterFrame = -1;
     this._lastStructCount = -1;
@@ -780,7 +806,7 @@ export class IsometricRenderer {
       const initH = measured.visible
         ? measured.height
         : Math.max(240, Math.round(globalThis.window?.innerHeight || 600));
-      const dpr = Math.min(globalThis.window?.devicePixelRatio || 1, 2);
+      const dpr = this.resolveEffectiveDpr();
 
       const app = new PIXI.Application();
       await app.init({
@@ -887,6 +913,7 @@ export class IsometricRenderer {
     this.districtLayer = new PIXI.Container();
     this.gridGraphics = new PIXI.Graphics();
     this.groundOverlayLayer = new PIXI.Container();
+    this._hoverGfx = new PIXI.Graphics();
     this._selectionGfx = new PIXI.Graphics();
     this._dragCueGfx = new PIXI.Graphics();
     this.entityLayer = new PIXI.Container();
@@ -906,6 +933,7 @@ export class IsometricRenderer {
       this.districtLayer,
       this.gridGraphics,
       this.groundOverlayLayer,
+      this._hoverGfx,
       this._selectionGfx,
       this._dragCueGfx,
       this.entityLayer,
@@ -919,11 +947,12 @@ export class IsometricRenderer {
     this.atmosphereLayer = new PIXI.Container();
     this._atmoNightRect = new PIXI.Graphics();
     this._atmoWeatherRect = new PIXI.Graphics();
-    this.atmosphereLayer.addChild(this._atmoNightRect, this._atmoWeatherRect);
+    this._atmoEidRect = new PIXI.Graphics();
+    this.atmosphereLayer.addChild(this._atmoNightRect, this._atmoWeatherRect, this._atmoEidRect);
 
     stage.addChild(this.backdropLayer, this.worldContainer, this.atmosphereLayer);
 
-    // Pre-allocate weather sprites inside worldContainer (locked in world space when paused)
+    // Pre-allocate weather & celebration sprites inside worldContainer (zero per-frame allocation)
     this._rainSprites = this._rainDrops.map(() => {
       const sp = new PIXI.Sprite(PIXI.Texture.EMPTY);
       sp.visible = false;
@@ -957,6 +986,31 @@ export class IsometricRenderer {
       this.overlayLayer.addChild(sp);
       return sp;
     });
+    this._eidMoteSprites = this._eidMotes.map(() => {
+      const sp = new PIXI.Sprite(PIXI.Texture.EMPTY);
+      sp.anchor.set(0.5, 0.5);
+      sp.visible = false;
+      this.overlayLayer.addChild(sp);
+      return sp;
+    });
+    {
+      const c = new PIXI.Container();
+      c.visible = false;
+      const bg = new PIXI.Graphics();
+      const txt = new PIXI.Text({
+        text: '',
+        style: {
+          fontFamily: getFontStack(),
+          fontSize: 10,
+          fontWeight: 'bold',
+          fill: 0xbaf5ce,
+        },
+      });
+      txt.anchor.set(0.5, 0.5);
+      c.addChild(bg, txt);
+      this.overlayLayer.addChild(c);
+      this._walkingReachTag = { c, bg, txt, label: '', scale: 0 };
+    }
   }
 
   _rebuildAllGpuResources() {
@@ -993,6 +1047,9 @@ export class IsometricRenderer {
       sp.texture = this._fxTextures.get('waterGlint') || globalThis.PIXI.Texture.EMPTY;
     }
     for (const sp of this._gleamSprites) {
+      sp.texture = this._fxTextures.get('goldGlint') || globalThis.PIXI.Texture.EMPTY;
+    }
+    for (const sp of this._eidMoteSprites) {
       sp.texture = this._fxTextures.get('goldGlint') || globalThis.PIXI.Texture.EMPTY;
     }
 
@@ -1401,6 +1458,9 @@ export class IsometricRenderer {
       for (const gl of this._completionGleams) {
         if (gl.active) { gl.worldX *= ratio; gl.worldY *= ratio; }
       }
+      for (const em of this._eidMotes) {
+        if (em.active) { em.worldX *= ratio; em.worldY *= ratio; }
+      }
       this.resolutionMode = nextMode;
       this.tileMetrics = nextMetrics;
     }
@@ -1461,10 +1521,31 @@ export class IsometricRenderer {
     }
   }
 
+  resolveEffectiveDpr() {
+    const rawDpr = Math.max(1, Number(globalThis.window?.devicePixelRatio) || 1);
+    if (this.graphicsQuality === GRAPHICS_QUALITY_MODES.LOW) {
+      return 1.0;
+    }
+    if (this.graphicsQuality === GRAPHICS_QUALITY_MODES.BALANCED) {
+      return Math.min(rawDpr, 1.35);
+    }
+    return Math.min(rawDpr, 2.0);
+  }
+
+  setGraphicsQuality(mode) {
+    const norm = normalizeGraphicsQuality(mode) || GRAPHICS_QUALITY_MODES.HIGH;
+    if (this.graphicsQuality === norm && this.camera.dpr === this.resolveEffectiveDpr()) {
+      return this.graphicsQuality;
+    }
+    this.graphicsQuality = norm;
+    this.resize();
+    return this.graphicsQuality;
+  }
+
   resize() {
     if (!this.canvas) return;
     const measured = this._measureHostViewport();
-    const dpr = Math.min(globalThis.window?.devicePixelRatio || 1, 2);
+    const dpr = this.resolveEffectiveDpr();
     this.camera.dpr = dpr;
 
     // If #game-shell is currently hidden (display: none -> 0x0), do NOT collapse WebGL screen to 0x0
@@ -1842,6 +1923,20 @@ export class IsometricRenderer {
       vy: 0,
     }));
     this._gleamCursor = 0;
+
+    // Pre-allocated object pool for 80%+ Mahalla-Wide Eid golden light motes (zero tasweer, disabled on Low)
+    this._eidMotes = Array.from({ length: 36 }, (_, i) => ({
+      active: false,
+      ageSec: 0,
+      maxAgeSec: 2.2,
+      worldX: 0,
+      worldY: 0,
+      vx: 0,
+      vy: 0,
+      phase: i * 0.47,
+    }));
+    this._eidMoteCursor = 0;
+    this._eidMoteSpawnAccumSec = 0;
   }
 
   /**
@@ -1917,8 +2012,9 @@ export class IsometricRenderer {
   _updateAmbientLifeParticles(scene, animDt, inlandWaterCandidates, minVisX, maxVisX, minVisY, maxVisY, nightBlend = 0) {
     const { tileW, tileH, halfH } = this.tileMetrics;
 
-    // 1. Subtle pixel sparkles on inland `water` canals & `bd_pukur_ghat` ponds ONLY (never coastal `sea`)
-    if (animDt > 0 && inlandWaterCandidates.length > 0) {
+    // 1. Subtle pixel sparkles on inland `water` canals & `bd_pukur_ghat` ponds ONLY (disabled on Low graphics)
+    const allowWaterGlints = this.graphicsQuality !== GRAPHICS_QUALITY_MODES.LOW;
+    if (allowWaterGlints && animDt > 0 && inlandWaterCandidates.length > 0) {
       this._glintSpawnAccumSec += animDt * Math.min(7, 1.2 + inlandWaterCandidates.length * 0.14);
       while (this._glintSpawnAccumSec >= 0.28) {
         this._glintSpawnAccumSec -= 0.28;
@@ -1939,7 +2035,7 @@ export class IsometricRenderer {
       const g = this._waterGlints[i];
       const sp = this._glintSprites[i];
       if (!sp) continue;
-      if (!g.active) {
+      if (!allowWaterGlints || !g.active) {
         sp.visible = false;
         continue;
       }
@@ -1985,6 +2081,63 @@ export class IsometricRenderer {
         const u = Math.max(0, Math.min(1, gl.ageSec / gl.maxAgeSec));
         sp.position.set(Math.round(gl.worldX), Math.round(gl.worldY));
         sp.alpha = Math.max(0, 1 - u) * 0.92;
+      }
+    }
+
+    // 3. Object-pooled golden light motes during Tier 2 (80%+ Mahalla-Wide) Eid (disabled on Low graphics)
+    const eid = scene?.eidCelebration;
+    const showMahallaEidMotes =
+      Boolean(eid && eid.active && Number(eid.tier) >= 2) && this.graphicsQuality !== 'low';
+    if (showMahallaEidMotes) {
+      const scale = this.tileMetrics.scale;
+      const spanW = Math.max(64, maxVisX - minVisX);
+      const spanH = Math.max(64, maxVisY - minVisY);
+      if (animDt > 0 && Number.isFinite(minVisX) && Number.isFinite(minVisY)) {
+        this._eidMoteSpawnAccumSec += animDt * 9.5;
+        while (this._eidMoteSpawnAccumSec >= 1) {
+          this._eidMoteSpawnAccumSec -= 1;
+          const em = this._eidMotes[this._eidMoteCursor];
+          this._eidMoteCursor = (this._eidMoteCursor + 1) % this._eidMotes.length;
+          em.active = true;
+          em.ageSec = 0;
+          em.maxAgeSec = 1.9 + Math.random() * 1.1;
+          em.worldX = minVisX + spanW * (0.12 + Math.random() * 0.76);
+          em.worldY = minVisY + spanH * (0.2 + Math.random() * 0.68);
+          em.vx = (Math.random() - 0.5) * 7 * scale;
+          em.vy = -(11 + Math.random() * 9) * scale;
+        }
+      }
+      for (let i = 0; i < this._eidMotes.length; i++) {
+        const em = this._eidMotes[i];
+        const sp = this._eidMoteSprites[i];
+        if (!sp) continue;
+        if (!em.active) {
+          sp.visible = false;
+          continue;
+        }
+        if (animDt > 0) {
+          em.ageSec += animDt;
+          if (em.ageSec >= em.maxAgeSec) {
+            em.active = false;
+            sp.visible = false;
+            continue;
+          }
+          em.worldX += (em.vx + Math.sin(this._animTimeSec * 2.1 + em.phase) * 3.2 * scale) * animDt;
+          em.worldY += em.vy * animDt;
+        }
+        const inView =
+          em.worldX >= minVisX && em.worldX <= maxVisX && em.worldY >= minVisY && em.worldY <= maxVisY;
+        sp.visible = inView;
+        if (inView) {
+          const u = Math.max(0, Math.min(1, em.ageSec / em.maxAgeSec));
+          sp.position.set(Math.round(em.worldX), Math.round(em.worldY));
+          sp.tint = i % 2 === 0 ? 0xffe484 : 0xffca58;
+          sp.alpha = Math.sin(u * Math.PI) * 0.78;
+        }
+      }
+    } else {
+      for (const sp of this._eidMoteSprites) {
+        if (sp) sp.visible = false;
       }
     }
   }
@@ -2082,6 +2235,7 @@ export class IsometricRenderer {
         else if (tObj.terrain === 'sidewalk') code = 3;
         else if (tObj.terrain === 'water') code = 4;
         else if (tObj.terrain === 'sea') code = 7;
+        else if (tObj.slotType === 'empty_rent_lot' && !tObj.occupiedBy) code = 8;
         const pad = tObj.occupiedBy && !isGroundFlushSprite(tObj.occupiedBy.spriteKey)
           ? (URBAN_PAD_DISTRICTS.has(tObj.district) ? 2 : 1)
           : 0;
@@ -2203,6 +2357,8 @@ export class IsometricRenderer {
           tileKey = 'sidewalk';
         } else if (tile.terrain === 'plaza') {
           tileKey = 'plaza';
+        } else if (tile.slotType === 'empty_rent_lot' && !tile.occupiedBy) {
+          tileKey = 'empty_rent_lot';
         } else {
           tileKey = getEmptyLandKey(gx, gy);
         }
@@ -2858,10 +3014,10 @@ export class IsometricRenderer {
     let sig = `${structures.length}|${this._roadFurniture.length}`;
     for (let i = 0; i < structures.length; i++) {
       const s = structures[i];
-      sig += `;${s.id}:${s.gx},${s.gy},${s.size || 1},${s.spriteKey}`;
+      sig += `;${s.id}:${s.gx},${s.gy},${s.size || 1},${s.spriteKey},${s.facing || 'sw'}`;
     }
     if (preview && preview.spriteKey) {
-      sig += `|P:${preview.gx},${preview.gy},${preview.size || 1},${preview.spriteKey}`;
+      sig += `|P:${preview.gx},${preview.gy},${preview.size || 1},${preview.spriteKey},${preview.facing || 'sw'},${preview.isValid ? 1 : 0}`;
     }
     if (sig === this._lastEntitiesSig) return;
     this._lastEntitiesSig = sig;
@@ -2941,14 +3097,24 @@ export class IsometricRenderer {
     const wrapSpanW = Math.max(64, wrapMaxX - wrapMinX);
     const wrapSpanH = Math.max(64, wrapMaxY - wrapMinY);
 
-    // Raindrops (strictly world-space inside worldContainer — freeze on pause!)
+    // Raindrops (strictly world-space pre-allocated sprite pool inside worldContainer — freeze on pause!)
     const showRain = weather === 'monsoon';
+    const activeRainLimit =
+      this.graphicsQuality === GRAPHICS_QUALITY_MODES.LOW
+        ? Math.min(28, this._rainDrops.length)
+        : this.graphicsQuality === GRAPHICS_QUALITY_MODES.BALANCED
+          ? Math.min(52, this._rainDrops.length)
+          : this._rainDrops.length;
     if (showRain) {
       this._seedRainWorldIfNeeded(scene);
       const rainAlpha = isNight ? 0.22 : 0.36;
       for (let i = 0; i < this._rainDrops.length; i++) {
-        const d = this._rainDrops[i];
         const sp = this._rainSprites[i];
+        if (i >= activeRainLimit) {
+          sp.visible = false;
+          continue;
+        }
+        const d = this._rainDrops[i];
         if (stepDt > 0) {
           const vel = d.speed * scale;
           d.worldY += vel * stepDt;
@@ -2982,7 +3148,8 @@ export class IsometricRenderer {
     if (showRain) {
       const mapW = scene.width;
       const mapH = scene.height;
-      const spawnCount = stepDt > 0 ? 2 : 0;
+      const spawnCount =
+        stepDt > 0 ? (this.graphicsQuality === GRAPHICS_QUALITY_MODES.LOW ? 1 : 2) : 0;
       for (let i = 0; i < spawnCount; i++) {
         const gx = Math.floor(Math.random() * mapW);
         const gy = Math.floor(Math.random() * mapH);
@@ -3312,8 +3479,9 @@ export class IsometricRenderer {
           if (isTileInFootprint(gx, gy, sel) || isTileInFootprint(gx, gy, preview)) continue;
           const tile = scene.tiles[gy][gx];
           const isUnoccupiedVacant =
-            tile.slotType === 'vacant_lot' &&
-            (!tile.occupiedBy || tile.occupiedBy.spriteKey === 'vacant_lot');
+            (tile.slotType === 'vacant_lot' &&
+              (!tile.occupiedBy || tile.occupiedBy.spriteKey === 'vacant_lot')) ||
+            (tile.slotType === 'empty_rent_lot' && !tile.occupiedBy);
           if (showSlotHighlights && isUnoccupiedVacant) {
             pushOv(gx, gy, 'overlay_waqf_slot', 1);
           } else if (showLeasablePulse && tile.leasable && !tile.leasedBy) {
@@ -3330,25 +3498,40 @@ export class IsometricRenderer {
       }
     }
 
+    const drawRadiusAround = (originGx, originGy, sz, radius, texKey, alpha = 1) => {
+      if (!radius || radius <= 0) return;
+      const rx0 = Math.max(0, originGx - radius);
+      const rx1 = Math.min(mapW - 1, originGx + sz - 1 + radius);
+      const ry0 = Math.max(0, originGy - radius);
+      const ry1 = Math.min(mapH - 1, originGy + sz - 1 + radius);
+      for (let gy = ry0; gy <= ry1; gy++) {
+        for (let gx = rx0; gx <= rx1; gx++) {
+          const dx =
+            gx < originGx ? originGx - gx : gx > originGx + sz - 1 ? gx - (originGx + sz - 1) : 0;
+          const dy =
+            gy < originGy ? originGy - gy : gy > originGy + sz - 1 ? gy - (originGy + sz - 1) : 0;
+          const dist = Math.max(dx, dy);
+          if (dist > 0 && dist <= radius) pushOv(gx, gy, texKey, alpha);
+        }
+      }
+    };
+
+    let walkingReachAnchor = null;
     if (preview) {
       const sz = preview.size || 1;
-      const addRadius = (radius, texKey) => {
-        if (!radius || radius <= 0) return;
-        const rx0 = Math.max(0, preview.gx - radius);
-        const rx1 = Math.min(mapW - 1, preview.gx + sz - 1 + radius);
-        const ry0 = Math.max(0, preview.gy - radius);
-        const ry1 = Math.min(mapH - 1, preview.gy + sz - 1 + radius);
-        for (let gy = ry0; gy <= ry1; gy++) {
-          for (let gx = rx0; gx <= rx1; gx++) {
-            const dx = gx < preview.gx ? preview.gx - gx : gx > preview.gx + sz - 1 ? gx - (preview.gx + sz - 1) : 0;
-            const dy = gy < preview.gy ? preview.gy - gy : gy > preview.gy + sz - 1 ? gy - (preview.gy + sz - 1) : 0;
-            const dist = Math.max(dx, dy);
-            if (dist > 0 && dist <= radius) pushOv(gx, gy, texKey, 1);
-          }
-        }
-      };
-      addRadius(preview.coverageRadius, 'overlay_coverage');
-      addRadius(preview.noiseRadius, 'overlay_noise');
+      const previewIsPrayer = isPrayerSpaceId(preview.defId || preview.spriteKey);
+      drawRadiusAround(
+        preview.gx,
+        preview.gy,
+        sz,
+        preview.coverageRadius,
+        previewIsPrayer ? 'overlay_walking_reach' : 'overlay_coverage',
+        1
+      );
+      drawRadiusAround(preview.gx, preview.gy, sz, preview.noiseRadius, 'overlay_noise', 1);
+      if (previewIsPrayer && (preview.coverageRadius || 0) > 0) {
+        walkingReachAnchor = { gx: preview.gx, gy: preview.gy, size: sz };
+      }
       const ovKey = preview.isValid ? 'overlay_valid' : 'overlay_invalid';
       for (let dy = 0; dy < sz; dy++) {
         for (let dx = 0; dx < sz; dx++) {
@@ -3356,6 +3539,45 @@ export class IsometricRenderer {
           const ty = preview.gy + dy;
           if (tx >= 0 && ty >= 0 && tx < mapW && ty < mapH) pushOv(tx, ty, ovKey, 1);
         }
+      }
+    } else if (sel && sel.isPlayer && isPrayerSpaceId(sel.defId || sel.spriteKey)) {
+      const sz = sel.size || 1;
+      const fallbackRad =
+        sel.spriteKey === 'grand_masjid' ? 7 : sel.spriteKey === 'neighborhood_masjid' ? 5 : 3;
+      const reachRad = sel.coverageRadius || fallbackRad;
+      drawRadiusAround(sel.gx, sel.gy, sz, reachRad, 'overlay_walking_reach', 0.92);
+      walkingReachAnchor = { gx: sel.gx, gy: sel.gy, size: sz };
+    }
+
+    if (this._walkingReachTag) {
+      if (walkingReachAnchor) {
+        const tag = this._walkingReachTag;
+        const reachLbl = t('masjid.walkingReachLabel');
+        const anchorW = gridToWorld(
+          walkingReachAnchor.gx,
+          walkingReachAnchor.gy,
+          this.resolutionMode
+        );
+        tag.c.visible = true;
+        tag.c.position.set(
+          Math.round(anchorW.x),
+          Math.round(anchorW.y - (walkingReachAnchor.size * tileH * 0.55 + 16 * scale))
+        );
+        tag.c.scale.set(1 / Math.max(0.6, effZoom));
+        if (tag.label !== reachLbl) {
+          tag.label = reachLbl;
+          tag.txt.style.fontFamily = getFontStack();
+          tag.txt.text = reachLbl;
+          const pw = Math.max(118, reachLbl.length * 6.8 + 18);
+          const ph = 18;
+          tag.bg.clear();
+          tag.bg
+            .rect(-pw / 2, -ph / 2, pw, ph)
+            .fill({ color: 0x0a2118, alpha: 0.9 })
+            .stroke({ width: 1, color: 0x63f2a0, alpha: 0.85 });
+        }
+      } else {
+        this._walkingReachTag.c.visible = false;
       }
     }
 
@@ -3372,21 +3594,33 @@ export class IsometricRenderer {
       }
     }
 
-    if (
-      scene.hoveredTile &&
-      scene.hoveredTile.gx >= 0 &&
-      scene.hoveredTile.gy >= 0 &&
-      scene.hoveredTile.gx < mapW &&
-      scene.hoveredTile.gy < mapH &&
-      !isTileInFootprint(scene.hoveredTile.gx, scene.hoveredTile.gy, sel) &&
-      !isTileInFootprint(scene.hoveredTile.gx, scene.hoveredTile.gy, preview) &&
-      !isTileInFootprint(scene.hoveredTile.gx, scene.hoveredTile.gy, scene.tutorialHighlight)
-    ) {
-      pushOv(scene.hoveredTile.gx, scene.hoveredTile.gy, 'overlay_hover', 1);
-    }
-
     for (let i = ovIdx; i < this._groundOverlayPool.length; i++) {
       this._groundOverlayPool[i].visible = false;
+    }
+
+    // Subtle always-on PC hover tile diamond (normal cursor inspection + build mode):
+    // crisp 1.25px zoom-compensated hairline (~65% stroke alpha, ~8% soft fill alpha)
+    if (this._hoverGfx) {
+      this._hoverGfx.clear();
+      if (
+        scene.hoveredTile &&
+        scene.hoveredTile.gx >= 0 &&
+        scene.hoveredTile.gy >= 0 &&
+        scene.hoveredTile.gx < mapW &&
+        scene.hoveredTile.gy < mapH
+      ) {
+        const hTop = gridToWorld(scene.hoveredTile.gx, scene.hoveredTile.gy, this.resolutionMode);
+        const hairlineW = 1.25 / Math.max(0.25, effZoom);
+        this._hoverGfx
+          .poly([
+            hTop.x, hTop.y,
+            hTop.x + halfW, hTop.y + halfH,
+            hTop.x, hTop.y + tileH,
+            hTop.x - halfW, hTop.y + halfH,
+          ])
+          .fill({ color: 0xf8f2e2, alpha: 0.08 })
+          .stroke({ width: hairlineW, color: 0xf8f2e2, alpha: 0.65 });
+      }
     }
 
     this._selectionGfx.clear();
@@ -3421,7 +3655,14 @@ export class IsometricRenderer {
       sp.alpha = Math.min(0.13, alpha);
     };
 
-    const syncNightOverlay = (baseSprite, nightOverlay, nightTex) => {
+    const eidCelebration = scene.eidCelebration;
+    const isEidActive = Boolean(eidCelebration && eidCelebration.active);
+    const isMahallaEid = isEidActive && Number(eidCelebration.tier) >= 2;
+    const eidLanternPulse = isEidActive
+      ? 0.095 + 0.025 * Math.sin(this._animTimeSec * 2.6)
+      : 0;
+
+    const syncNightOverlay = (baseSprite, nightOverlay, nightTex, alphaOverride = null) => {
       if (nightOverlay.texture !== nightTex) {
         nightOverlay.texture = nightTex;
       }
@@ -3432,7 +3673,7 @@ export class IsometricRenderer {
       if (nightOverlay.tint !== 0xffffff) {
         nightOverlay.tint = 0xffffff;
       }
-      nightOverlay.alpha = nightBlend;
+      nightOverlay.alpha = alphaOverride !== null ? alphaOverride : nightBlend;
       nightOverlay.visible = true;
     };
 
@@ -3518,11 +3759,29 @@ export class IsometricRenderer {
             item.isConstructed === false ||
             item.frameIndex === FRAME_INDEX.CONSTRUCTION);
 
+        const isTeaGarden = item.spriteKey === 'nat_tea_garden';
         const isFlush = isGroundFlushSprite(item.spriteKey);
-        const footprintScale = isFlush ? 1.0 : 0.88;
-        // Seat groundFlush nature/landmark sprites (+2px HD / +1px Retro) dead-flat into the ground diamond
-        const offsetY = isFlush ? scale : Math.round(-(1 - footprintScale) * (size * tileH * 0.5));
-        const signX = item.facing === FACING_DIRECTIONS.SE ? -1 : 1;
+        const footprintScale = isTeaGarden ? 1.05 : isFlush ? 1.0 : 0.88;
+        // Seat groundFlush nature/landmark sprites flat into the ground diamond;
+        // for tea gardens, compensate the 1.05x bottom-anchored scale bleed downward so zero base-grass seam shows.
+        const offsetY = isTeaGarden
+          ? Math.round((footprintScale - 1) * (size * tileH * 0.5) + 1.5 * scale)
+          : isFlush
+            ? scale
+            : Math.round(-(1 - footprintScale) * (size * tileH * 0.5));
+        const teaHash = isTeaGarden ? item.gx * 73 + item.gy * 37 : 0;
+        const signX =
+          isTeaGarden && !item.isGhost
+            ? ((((teaHash % 2) + 2) % 2) === 1 ? -1 : 1)
+            : (item.facing === FACING_DIRECTIONS.SE ? -1 : 1);
+        const teaTint =
+          isTeaGarden && !item.isGhost
+            ? TEA_GARDEN_TINT_VARIANTS[((teaHash % 3) + 3) % 3]
+            : 0xffffff;
+        const itemDaySurfaceTint =
+          teaTint === 0xffffff
+            ? activeDaySurfaceTint
+            : multiplyHexTint(activeDaySurfaceTint, teaTint);
         const popMult = item.isGhost ? 1.0 : this._evalPopMultiplier(item.id, stepDt);
         const effScale = footprintScale * popMult;
 
@@ -3567,14 +3826,24 @@ export class IsometricRenderer {
           rec.sprite.alpha = 1;
           if (nightBlend >= 0.995) {
             if (rec.sprite.texture !== nightTex) rec.sprite.texture = nightTex;
-            if (rec.sprite.tint !== 0xffffff) rec.sprite.tint = 0xffffff;
+            if (rec.sprite.tint !== teaTint) rec.sprite.tint = teaTint;
             if (rec.nightOverlay) rec.nightOverlay.visible = false;
           } else {
             if (rec.sprite.texture !== dayTex) rec.sprite.texture = dayTex;
-            if (rec.sprite.tint !== activeDaySurfaceTint) rec.sprite.tint = activeDaySurfaceTint;
+            if (rec.sprite.tint !== itemDaySurfaceTint) rec.sprite.tint = itemDaySurfaceTint;
             if (rec.nightOverlay) {
-              if (nightBlend > 0.005 && nightTex) {
-                syncNightOverlay(rec.sprite, rec.nightOverlay, nightTex);
+              const isEidLitHome =
+                isMahallaEid &&
+                !isTwoFrame &&
+                (RESIDENTIAL_SPRITE_KEYS.has(item.spriteKey) ||
+                  item.spriteKey === 'city_community_center' ||
+                  item.spriteKey === 'waqf_apartment');
+              const effNightAlpha = isEidLitHome ? Math.max(nightBlend, 0.56) : nightBlend;
+              if (effNightAlpha > 0.005 && nightTex) {
+                syncNightOverlay(rec.sprite, rec.nightOverlay, nightTex, effNightAlpha);
+                if (teaTint !== 0xffffff && rec.nightOverlay.tint !== teaTint) {
+                  rec.nightOverlay.tint = teaTint;
+                }
               } else {
                 rec.nightOverlay.visible = false;
               }
@@ -3588,20 +3857,37 @@ export class IsometricRenderer {
           inlandWaterCandidates.push({ x: centerW.x, y: centerW.y });
         }
 
+        const isEidActiveMasjid =
+          isEidActive &&
+          isActiveStructure &&
+          item.isPlayer &&
+          isPrayerSpaceId(item.defId || item.spriteKey);
+        const isEidLitNeighborhood =
+          isMahallaEid &&
+          isActiveStructure &&
+          (RESIDENTIAL_SPRITE_KEYS.has(item.spriteKey) ||
+            item.spriteKey === 'city_community_center');
+
         if (
-          nightBlend > 0.005 &&
           !item.isGhost &&
           !isUnderConstruction &&
-          !UNLIT_NIGHT_SPRITES.has(item.spriteKey)
+          !UNLIT_NIGHT_SPRITES.has(item.spriteKey) &&
+          (nightBlend > 0.005 || isEidActiveMasjid || isEidLitNeighborhood)
         ) {
           const drawH = (meta?.[this.resolutionMode]?.frameHeight || tileH) * footprintScale;
+          const baseGlowAlpha = isEidActiveMasjid
+            ? Math.max(0.11 * nightBlend, eidLanternPulse)
+            : isEidLitNeighborhood
+              ? Math.max(0.11 * nightBlend, 0.072)
+              : 0.11 * nightBlend;
+          const glowRadiusMult = isEidActiveMasjid ? 1.35 : 1.0;
           pushGlow(
             item.gx,
             item.gy,
             bottom.x,
             bottom.y + offsetY - drawH * 0.44,
-            Math.round(16 * scale * Math.sqrt(size)),
-            0.11 * nightBlend
+            Math.round(16 * scale * Math.sqrt(size) * glowRadiusMult),
+            baseGlowAlpha
           );
         }
 
@@ -3719,10 +4005,18 @@ export class IsometricRenderer {
     }
     for (let i = popIdx; i < this._popupTextPool.length; i++) this._popupTextPool[i].c.visible = false;
 
-    // 9. Continuous screen-space sunset/dusk/night/dawn atmospheric wash & world-space pixel weather
+    // 9. Continuous screen-space sunset/dusk/night/dawn atmospheric wash, Eid golden-amber tint & world-space pixel weather
     this._atmoNightRect.clear();
     if (sky.atmoAlpha > 0.003) {
       this._atmoNightRect.rect(0, 0, screenW, screenH).fill({ color: sky.atmoColor, alpha: sky.atmoAlpha });
+    }
+    if (this._atmoEidRect) {
+      this._atmoEidRect.clear();
+      if (isMahallaEid) {
+        this._atmoEidRect
+          .rect(0, 0, screenW, screenH)
+          .fill({ color: 0xf4b942, alpha: isVisualNight ? 0.055 : 0.045 });
+      }
     }
     this._updateWeather(scene, weather, isVisualNight, effZoom, stepDt, minVisX, maxVisX, minVisY, maxVisY);
 

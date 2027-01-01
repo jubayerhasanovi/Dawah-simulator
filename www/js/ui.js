@@ -177,6 +177,7 @@ export class GameUI {
     this.dockOpen = false;
     this.pulseDrawerOpen = false;
     this.pulseToastTimer = null;
+    this._activePulseToastKey = null;
 
     this.pendingEventConfig = null;
     this.bankModalEmergency = false;
@@ -193,10 +194,13 @@ export class GameUI {
     this.binfoActiveTab = 'overview';
     this.binfoInteriorExpanded = false;
     this.binfoUseAmanah = true;
+    this.guideHubTab = 'tutorials'; // 'tutorials' | 'docs'
+    this.guideDocChapter = 1; // 1..6
     this._achToastQueue = [];
     this._achToastTimer = null;
     this.showFpsDiagnostic = false;
     this._versionTapTimes = [];
+    this._hudStatsTapTimes = [];
 
     // Custom Scenario Import / Export staging state
     this.stagedImportFile = null;
@@ -237,11 +241,7 @@ export class GameUI {
       this.cb.onStartScenario?.('endless', this.pickerDifficulty);
     });
     el('btn-mm-guide')?.addEventListener('click', () => {
-      if (this.cb.onStartTutorial) {
-        this.cb.onStartTutorial();
-      } else {
-        el('guide-modal')?.classList.remove('hidden');
-      }
+      this.openGuideHubModal(this._lastContext);
     });
     el('btn-mm-settings')?.addEventListener('click', () => {
       this.openSettingsModal(this._lastContext, { fromMainMenu: true });
@@ -533,7 +533,7 @@ export class GameUI {
     el('btn-inspect-pause')?.addEventListener('click', () => this.cb.onTogglePauseBuilding?.());
     el('btn-inspect-demolish')?.addEventListener('click', () => {
       const b = this._lastContext?.scene?.selectedStructure;
-      if (!b || !b.isPlayer) return;
+      if (!b || !b.isPlayer || !placement.canDemolishOrVacateBuilding(b)) return;
       if (this.demolishConfirmId !== b.id) {
         this.demolishConfirmId = b.id;
         this.renderInspectSheet(b, this._lastContext);
@@ -547,6 +547,36 @@ export class GameUI {
     el('btn-scenarios-close')?.addEventListener('click', () => el('scenarios-modal')?.classList.add('hidden'));
     el('btn-goals-close')?.addEventListener('click', () => el('goals-modal')?.classList.add('hidden'));
     el('btn-guide-close')?.addEventListener('click', () => el('guide-modal')?.classList.add('hidden'));
+    el('guide-modal')?.addEventListener('click', (e) => {
+      if (e.target === el('guide-modal')) el('guide-modal')?.classList.add('hidden');
+    });
+    el('btn-guide-lang')?.addEventListener('click', () => {
+      this.cb.onLanguageChange?.();
+      this.renderGuideHubModal(this._lastContext);
+    });
+    el('btn-guide-tab-tutorials')?.addEventListener('click', () => {
+      this.guideHubTab = 'tutorials';
+      this.renderGuideHubModal(this._lastContext);
+    });
+    el('btn-guide-tab-docs')?.addEventListener('click', () => {
+      this.guideHubTab = 'docs';
+      this.renderGuideHubModal(this._lastContext);
+    });
+    el('btn-launch-tut-0')?.addEventListener('click', () => {
+      el('guide-modal')?.classList.add('hidden');
+      this.cb.onStartTutorial?.(scenarios.TUTORIAL_SCENARIO_ID);
+    });
+    el('btn-launch-tut-05')?.addEventListener('click', () => {
+      el('guide-modal')?.classList.add('hidden');
+      this.cb.onStartTutorial?.(scenarios.TUTORIAL_STEWARDSHIP_SCENARIO_ID);
+    });
+    for (const chBtn of document.querySelectorAll('.guide-doc-tab')) {
+      chBtn.addEventListener('click', () => {
+        const ch = Number(chBtn.getAttribute('data-doc-ch')) || 1;
+        this.guideDocChapter = Math.max(1, Math.min(6, ch));
+        this.renderGuideHubModal(this._lastContext);
+      });
+    }
     el('btn-settings-close')?.addEventListener('click', () => el('settings-modal')?.classList.add('hidden'));
 
     // Settings Modal Controls
@@ -562,6 +592,9 @@ export class GameUI {
     for (const b of document.querySelectorAll('.settings-res-btn')) {
       b.addEventListener('click', () => this.cb.onResolutionModeChange?.(b.getAttribute('data-set-res')));
     }
+    for (const b of document.querySelectorAll('.settings-gfx-btn')) {
+      b.addEventListener('click', () => this.cb.onGraphicsQualityChange?.(b.getAttribute('data-set-gfx')));
+    }
     el('btn-settings-grid')?.addEventListener('click', () => this.cb.onToggleGrid?.());
     el('btn-settings-districts')?.addEventListener('click', () => this.cb.onToggleDistricts?.());
     el('btn-menu-reset-camera')?.addEventListener('click', () => {
@@ -574,7 +607,7 @@ export class GameUI {
     });
     el('btn-menu-quick-rules')?.addEventListener('click', () => {
       el('settings-modal')?.classList.add('hidden');
-      el('guide-modal')?.classList.remove('hidden');
+      this.openGuideHubModal(this._lastContext);
     });
     el('btn-toggle-lease-overlay')?.addEventListener('click', () => this.cb.onToggleDistricts?.());
     el('btn-settings-haptics')?.addEventListener('click', () => this.cb.onToggleHaptics?.());
@@ -618,11 +651,23 @@ export class GameUI {
         }
       });
 
-      // Secret 7-tap within 4s on any version badge (Main Menu, Settings, Credits) -> Dev Console
+      // Secret 7-tap triggers -> Dev Console:
+      //  1) 7 taps within 3.5s on in-game top-left Popularity / Stats HUD panel (#hud-top-left)
+      //  2) 7 taps within 4.0s on version badge (.menu-version-tag)
       document.addEventListener('click', (e) => {
+        const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+        const statsPanel = e.target?.closest?.('#hud-top-left');
+        if (statsPanel && !statsPanel.closest?.('.hidden')) {
+          this._hudStatsTapTimes = this._hudStatsTapTimes.filter((ts) => now - ts <= 3500);
+          this._hudStatsTapTimes.push(now);
+          if (this._hudStatsTapTimes.length >= 7) {
+            this._hudStatsTapTimes = [];
+            this.openDevConsole();
+          }
+          return;
+        }
         const badge = e.target?.closest?.('.menu-version-tag');
         if (!badge) return;
-        const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
         this._versionTapTimes = this._versionTapTimes.filter((ts) => now - ts <= 4000);
         this._versionTapTimes.push(now);
         if (this._versionTapTimes.length >= 7) {
@@ -663,7 +708,7 @@ export class GameUI {
     });
     el('btn-binfo-demolish')?.addEventListener('click', () => {
       const b = this.buildingInfoTarget?.building || this._lastContext?.scene?.selectedStructure;
-      if (!b || !b.isPlayer) return;
+      if (!b || !b.isPlayer || !placement.canDemolishOrVacateBuilding(b)) return;
       if (this.demolishConfirmId !== b.id) {
         this.demolishConfirmId = b.id;
         this.openBuildingInfoModal({ building: b, source: 'map' }, this._lastContext);
@@ -680,10 +725,15 @@ export class GameUI {
     el('btn-binfo-tab-upgrades')?.addEventListener('click', () => {
       this.binfoActiveTab = 'upgrades';
       this._syncBuildingInfoTabs();
+      this.cb.onBuildingInfoTabChange?.('upgrades', this.buildingInfoTarget?.building || null);
     });
     const toggleInteriorExpand = () => {
       this.binfoInteriorExpanded = !this.binfoInteriorExpanded;
       this._syncInteriorBannerDom();
+      this.cb.onInteriorToggled?.(
+        Boolean(this.binfoInteriorExpanded),
+        this.buildingInfoTarget?.building || null
+      );
     };
     el('btn-binfo-toggle-interior')?.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -854,6 +904,19 @@ export class GameUI {
       });
     }
 
+    const gatingEl = el('achievements-gating-note');
+    if (gatingEl) {
+      const isCheatActive = Boolean(
+        this._lastContext?.simState?.devCheatTainted ||
+          scenarios.isDevUnlockActive() ||
+          scenarios.isNoLimitActive() ||
+          scenarios.isBuildFastActive()
+      );
+      gatingEl.textContent = isCheatActive
+        ? `${i18n.t('ach.gatingNote')} ${i18n.t('ach.devTaintedNote')}`
+        : i18n.t('ach.gatingNote');
+    }
+
     listEl.innerHTML = '';
     for (const def of achievements.ACHIEVEMENT_DEFS) {
       const unlocked = unlockedSet.has(def.id);
@@ -985,7 +1048,9 @@ export class GameUI {
         : '';
 
       const completed = sc.isTutorial
-        ? Boolean(progression?.tutorialCompleted)
+        ? sc.id === scenarios.TUTORIAL_STEWARDSHIP_SCENARIO_ID
+          ? Boolean(progression?.tutorialStewardshipCompleted)
+          : Boolean(progression?.tutorialCompleted)
         : (progression?.completedScenarios || []).includes(sc.id);
       const hasGoldSeal = !sc.isTutorial && (progression?.goldSeals || []).includes(sc.id);
       const isActive = currentScenario && currentScenario.id === sc.id;
@@ -1240,7 +1305,9 @@ export class GameUI {
       simState.unlimitedFunds || scenarios.isEndlessNoLimit(currentScenario)
     );
     const paydayDays = calendar.getDaysUntilMonthRollover(clockState);
-    const monthlyHadiya = Math.round(rates.monthlyHadiyaTotal || 0);
+    const monthlyHadiya = Math.round(
+      (rates.monthlyHadiyaTotal || 0) + (rates.monthlyRentTotal || 0)
+    );
     const pendingArrears = Math.round(rates.pendingHadiyaArrearsTotal || 0);
 
     if (isUnlimitedFunds) {
@@ -1320,9 +1387,20 @@ export class GameUI {
     this._toggleHudClass('hud-ikhlas-rate', 'is-neg', di < 0);
     this._toggleHudClass('hud-ikhlas-rate', 'hidden', hasIkhlas100);
 
-    // Jumu'ah / Ramadan / Seasonal Event Pill
+    // Eid / Jumu'ah / Ramadan / Seasonal Event Pill
     if (el('pill-event')) {
-      if (calendar.isRamadan(clockState)) {
+      const activeEid = simState.activeEidCelebration;
+      const eidTypeNow = activeEid?.active ? activeEid.type : calendar.getEidType(clockState);
+      if (eidTypeNow) {
+        const isTier2 = Number(activeEid?.tier || 1) >= 2;
+        const badgeKey = isTier2
+          ? 'time.mahallaEidBadge'
+          : eidTypeNow === 'eid_al_adha'
+            ? 'time.eidAdhaBadge'
+            : 'time.eidFitrBadge';
+        this._setHudText('pill-event', i18n.t(badgeKey));
+        this._setHudClass('pill-event', 'pill pill-gold');
+      } else if (calendar.isRamadan(clockState)) {
         this._setHudText('pill-event', i18n.t('time.ramadanBadge'));
         this._setHudClass('pill-event', 'pill pill-gold');
       } else if (calendar.isJumuah(clockState)) {
@@ -1587,7 +1665,9 @@ export class GameUI {
       const flowSummary =
         def.dailyWaqfIncome > 0
           ? i18n.t('sandbox.waqfIncomeShort', { income: i18n.formatMoney(def.dailyWaqfIncome) })
-          : i18n.t('hud.upkeepShort', { cost: i18n.formatMoney(def.dailyUpkeep) });
+          : (def.monthlyRent || 0) > 0
+            ? `${i18n.t('hud.upkeepShort', { cost: i18n.formatMoney(def.dailyUpkeep) })} • ${i18n.t('masjid.rentShort', { rent: i18n.formatMoney(def.monthlyRent) })}`
+            : i18n.t('hud.upkeepShort', { cost: i18n.formatMoney(def.dailyUpkeep) });
       card.title = `${bName} (${fpText}) — ${bDesc} • ${i18n.formatMoney(cost)} (${flowSummary})`;
 
       // Circular 24x24 `ⓘ` Building Info button on top-right corner
@@ -1743,6 +1823,9 @@ export class GameUI {
     } else if (validation.placementMode === placement.PLACEMENT_MODES.LEASE_STOREFRONT) {
       modeBadge.textContent = i18n.t('place.mode.leaseStorefront');
       modeBadge.className = 'pill pill-ok';
+    } else if (validation.placementMode === placement.PLACEMENT_MODES.EMPTY_RENT_LOT) {
+      modeBadge.textContent = i18n.t('place.mode.emptyRentLot');
+      modeBadge.className = 'pill pill-ok';
     } else if (validation.placementMode === placement.PLACEMENT_MODES.RENT_PLOT) {
       modeBadge.textContent = i18n.t('place.mode.rentPlot');
       modeBadge.className = 'pill pill-ok';
@@ -1769,14 +1852,29 @@ export class GameUI {
       upkeep: i18n.formatMoney(validation.dailyCost),
     });
     costText += ` | ${i18n.t('place.buildTime', { days: placement.getBuildingConstructionDays(def) })}`;
+    if ((def.monthlyRent || 0) > 0) {
+      costText += ` | ${i18n.t('masjid.monthlyRentShort', { rent: i18n.formatMoney(def.monthlyRent) })}`;
+    } else if (config.isPermanentWaqfMasjidId(def.id)) {
+      costText += ` | ${i18n.t('masjid.permanentWaqfShort')}`;
+    }
     if (def.dailyWaqfIncome > 0) {
       costText += ` | ${i18n.t('sandbox.waqfIncomeShort', { income: i18n.formatMoney(def.dailyWaqfIncome) })}`;
     }
     costLine.textContent = costText;
 
     const radParts = [];
-    if (def.coverageRadius) radParts.push(i18n.t('place.coverageRadius', { tiles: def.coverageRadius }));
+    if (def.coverageRadius) {
+      radParts.push(
+        i18n.t(
+          config.isPrayerSpaceId(def.id) ? 'masjid.walkingReachRadius' : 'place.coverageRadius',
+          { tiles: def.coverageRadius }
+        )
+      );
+    }
     if (def.noiseRadius) radParts.push(i18n.t('place.noiseRadius', { tiles: def.noiseRadius }));
+    if (validation.valid && validation.hasRoadAccess === false) {
+      radParts.push(i18n.t('binfo.offRoadBadge'));
+    }
     radiusLine.textContent = radParts.join(' • ');
 
     // Optional Masjid Name + Suggest Name (↻) on prayer space placement
@@ -1927,7 +2025,11 @@ export class GameUI {
     this.demolishConfirmId = null;
     this.buildingInfoTarget = null;
     this.binfoInteriorExpanded = false;
-    el('building-info-modal')?.classList.add('hidden');
+    const modal = el('building-info-modal');
+    modal?.querySelector?.('.binfo-modal-card')?.classList.remove('has-interior-backdrop');
+    el('binfo-interior-banner')?.classList.remove('is-expanded');
+    el('binfo-interior-banner')?.classList.add('hidden');
+    modal?.classList.add('hidden');
   }
 
   _syncBuildingInfoTabs() {
@@ -1996,26 +2098,33 @@ export class GameUI {
     const isPrayer = config.isPrayerSpaceId(resolvedDef.id);
     const lang = i18n.getLanguage();
 
-    // 1. Lazy-Loaded 16:9 Masjid Interior Backdrop (Strictly HTML <img>, ZERO PixiJS VRAM, ZERO backdrop-filter blur)
+    // 1. Lazy-Loaded 16:9 Masjid Interior Backdrop — ONLY when inspecting a placed mosque on the map (NOT Build Menu)
+    // Strictly HTML <img>, ZERO PixiJS VRAM, ZERO backdrop-filter blur over WebGL.
+    const modalCard = modal.querySelector?.('.binfo-modal-card') || null;
     const interiorBanner = el('binfo-interior-banner');
     const interiorImg = el('binfo-interior-img');
     const interiorTheme = el('binfo-interior-theme');
     const interiorUpgWrap = el('binfo-interior-upgrades');
     if (interiorBanner && interiorImg) {
-      if (isPrayer) {
-        const variantIdx = isMapInspect ? config.resolveInteriorVariantIndex(b) : 0;
-        const spec = config.getMasjidInteriorSpec(resolvedDef.id, variantIdx);
+      if (isMapInspect && isPrayer && b) {
+        const variantIdx = config.resolveInteriorVariantIndex(b);
+        if (!Number.isInteger(b.interiorVariant) || b.interiorVariant < 0 || b.interiorVariant >= 3) {
+          b.interiorVariant = variantIdx;
+        }
+        const spec = config.getMasjidInteriorSpec(b.defId || b.spriteKey || resolvedDef.id, variantIdx);
         if (spec) {
+          modalCard?.classList.add('has-interior-backdrop');
           interiorBanner.classList.remove('hidden');
-          if (interiorImg.getAttribute('src') !== `./${spec.runtimePath}`) {
-            interiorImg.setAttribute('src', `./${spec.runtimePath}`);
+          const targetSrc = `./${spec.runtimePath}`;
+          if (interiorImg.getAttribute('src') !== targetSrc) {
+            interiorImg.setAttribute('src', targetSrc);
           }
           const themeText = lang === 'bn' ? spec.themeBn : spec.themeEn;
           interiorImg.setAttribute('alt', `${i18n.t(`buildings.${resolvedDef.id}.name`)} — ${themeText}`);
           if (interiorTheme) interiorTheme.textContent = themeText;
           if (interiorUpgWrap) {
             interiorUpgWrap.innerHTML = '';
-            const boughtSet = new Set(isMapInspect ? (b.upgradesPurchased || []) : []);
+            const boughtSet = new Set(b.upgradesPurchased || []);
             for (const upg of resolvedDef.upgrades || []) {
               if (!boughtSet.has(upg.id)) continue;
               const pill = document.createElement('span');
@@ -2026,9 +2135,13 @@ export class GameUI {
           }
           this._syncInteriorBannerDom();
         } else {
+          modalCard?.classList.remove('has-interior-backdrop');
+          interiorBanner.classList.remove('is-expanded');
           interiorBanner.classList.add('hidden');
         }
       } else {
+        modalCard?.classList.remove('has-interior-backdrop');
+        interiorBanner.classList.remove('is-expanded');
         interiorBanner.classList.add('hidden');
       }
     }
@@ -2188,21 +2301,32 @@ export class GameUI {
             ? simulation.computePrayerSpaceDailySadaqah(b, resolvedDef, eff, scene, simState, clockState)
             : 0;
           const monthlyHadiya = simulation.computeMasjidMonthlyHadiya(b, resolvedDef, simState);
+          const monthlyRent = simulation.computeMasjidMonthlyRent(b, resolvedDef, simState);
           const paydayDays = calendar.getDaysUntilMonthRollover(clockState);
           const staffRoleKey = `hadiya.role.${resolvedDef.id}`;
 
           const topSummary = document.createElement('div');
           topSummary.className = 'binfo-hadiya-summary';
+          const rentSegment =
+            monthlyRent > 0
+              ? ` • ${i18n.t('masjid.monthlyRentLine', { amount: i18n.formatMoney(monthlyRent) })}`
+              : ` • ${i18n.t('masjid.permanentWaqfShort')}`;
           topSummary.textContent = `${i18n.t('hadiya.dailySadaqahLine', {
             amount: i18n.formatMoney(Math.round(estSadaqah)),
           })} • ${i18n.t('hadiya.monthlyLine', {
             amount: i18n.formatMoney(monthlyHadiya),
             days: i18n.formatNumber(paydayDays),
-          })}`;
+          })}${rentSegment}`;
 
           const roleLine = document.createElement('div');
           roleLine.className = 'binfo-hadiya-role';
           roleLine.textContent = i18n.t(staffRoleKey);
+
+          const reachLine = document.createElement('div');
+          reachLine.className = 'binfo-hadiya-note';
+          reachLine.textContent = i18n.t('masjid.walkingReachNote', {
+            tiles: i18n.formatNumber(resolvedDef.coverageRadius || 3),
+          });
 
           const tierRow = document.createElement('div');
           tierRow.className = 'option-row binfo-hadiya-tier-row';
@@ -2231,7 +2355,7 @@ export class GameUI {
               : 'hadiya.modestNote'
           );
 
-          ledgerBox.append(topSummary, roleLine, tierRow, tierNote);
+          ledgerBox.append(topSummary, roleLine, tierRow, tierNote, reachLine);
         }
       } else {
         masjidSec.classList.add('hidden');
@@ -2321,7 +2445,25 @@ export class GameUI {
         addBadge(i18n.t('binfo.effMinTrust', { val: i18n.formatNumber(resolvedDef.minEffectiveTrust) }), true);
       }
       if (resolvedDef.coverageRadius > 0) {
-        addBadge(i18n.t('binfo.effRadius', { tiles: i18n.formatNumber(resolvedDef.coverageRadius) }));
+        addBadge(
+          i18n.t(
+            isPrayer ? 'masjid.walkingReachRadius' : 'binfo.effRadius',
+            { tiles: i18n.formatNumber(resolvedDef.coverageRadius) }
+          )
+        );
+      }
+      if (config.isLeasedPrayerSpaceId(resolvedDef.id)) {
+        addBadge(
+          i18n.t('masjid.leasedSpaceBadge', {
+            rent: i18n.formatMoney(resolvedDef.monthlyRent || 90),
+          }),
+          true
+        );
+      } else if (config.isPermanentWaqfMasjidId(resolvedDef.id)) {
+        addBadge(i18n.t('masjid.permanentWaqfBadge'), true);
+      }
+      if (isMapInspect && eff && eff.hasRoadAccess === false) {
+        addBadge(i18n.t('binfo.offRoadBadge'), true);
       }
       const effNoise = isMapInspect
         ? placement.getEffectiveNoiseRadius(resolvedDef, b.speakerVolume || 'balanced')
@@ -2414,10 +2556,17 @@ export class GameUI {
       }
       const demBtn = el('btn-binfo-demolish');
       if (demBtn) {
+        const isPermWaqf = !placement.canDemolishOrVacateBuilding(b);
+        const isLeasedMusalla = config.isLeasedPrayerSpaceId(b.defId || b.spriteKey);
         const isLease = b.placementMode === placement.PLACEMENT_MODES.LEASE_STOREFRONT;
         const salvage = placement.computeDemolishSalvage(b);
-        if (this.demolishConfirmId === b.id) {
+        demBtn.disabled = isPermWaqf;
+        if (isPermWaqf) {
+          demBtn.textContent = i18n.t('inspect.permanentWaqfLocked');
+        } else if (this.demolishConfirmId === b.id) {
           demBtn.textContent = i18n.t('inspect.confirmAction');
+        } else if (isLeasedMusalla) {
+          demBtn.textContent = i18n.t('inspect.endLeaseVacate');
         } else if (isLease) {
           demBtn.textContent = i18n.t('inspect.endLease');
         } else if (salvage > 0) {
@@ -2735,6 +2884,15 @@ export class GameUI {
     const arg = parts[1] || '';
     const ctx = this._lastContext || {};
     const { simState, clockState, scene, renderer } = ctx;
+    const hasActiveScenario = Boolean(
+      !ctx.onMainMenu && simState && clockState && scene && (ctx.currentScenario !== null || !('currentScenario' in ctx))
+    );
+    const requireActiveScenario = () => {
+      if (hasActiveScenario) return true;
+      const msg = 'Load a scenario first to run this command';
+      this._appendDevOutput(msg);
+      return false;
+    };
 
     // =========================================================================
     // 1. SAFE DIAGNOSTIC COMMANDS (Never taint run or disable achievements)
@@ -2749,10 +2907,8 @@ export class GameUI {
     }
 
     if (cmd === '/ledger') {
-      if (!simState || !clockState) {
-        const msg = '[DIAG] No active city loaded. Start or continue a scenario first.';
-        this._appendDevOutput(msg);
-        return { ok: true, action: 'ledger', tainted: false, message: msg };
+      if (!requireActiveScenario()) {
+        return { ok: false, action: 'no_session', tainted: false, message: 'Load a scenario first to run this command' };
       }
       const rates = simState.rates || {};
       const paydayDays = calendar.getDaysUntilMonthRollover(clockState);
@@ -2781,10 +2937,8 @@ export class GameUI {
     }
 
     if (cmd === '/hijri') {
-      if (!clockState) {
-        const msg = '[DIAG] No active calendar clock. Start or continue a scenario first.';
-        this._appendDevOutput(msg);
-        return { ok: true, action: 'hijri', tainted: false, message: msg };
+      if (!requireActiveScenario()) {
+        return { ok: false, action: 'no_session', tainted: false, message: 'Load a scenario first to run this command' };
       }
       const curDay = Math.floor(clockState.totalDaysElapsed || 0) + 1;
       const monthName = i18n.t(`month.${calendar.getMonthKey(clockState)}`, null, 'en');
@@ -2804,10 +2958,8 @@ export class GameUI {
     }
 
     if (cmd === '/forecast') {
-      if (!simState || !clockState) {
-        const msg = '[DIAG] No active weather simulation loaded.';
-        this._appendDevOutput(msg);
-        return { ok: true, action: 'forecast', tainted: false, message: msg };
+      if (!requireActiveScenario()) {
+        return { ok: false, action: 'no_session', tainted: false, message: 'Load a scenario first to run this command' };
       }
       const ev = simState.activeSeasonalEvent;
       const sRules = simState.scenarioRules || {};
@@ -2831,10 +2983,8 @@ export class GameUI {
     }
 
     if (cmd === '/pulse') {
-      if (!simState) {
-        const msg = '[DIAG] No active simulation loaded.';
-        this._appendDevOutput(msg);
-        return { ok: true, action: 'pulse', tainted: false, message: msg };
+      if (!requireActiveScenario()) {
+        return { ok: false, action: 'no_session', tainted: false, message: 'Load a scenario first to run this command' };
       }
       const rates = simState.rates || {};
       const flags = Object.entries(rates.diagnosticFlags || {})
@@ -2891,11 +3041,13 @@ export class GameUI {
         `  /amanah <amount> — Add test ring-fenced Amanah Masjid funds\n` +
         `  /jumuah          — Advance to Friday Jumu'ah tick\n` +
         `  /ramadan         — Toggle / jump into Ramadan month\n` +
+        `  /eid [80]        — Trigger Eid celebration (/eid 80 tests 80%+ Mahalla-Wide Eid)\n` +
         `  /storm           — Force severe monsoon storm weather\n` +
         `  /clear           — Force clear skies weather\n` +
         `  /buildfast       — Toggle instant construction & instant upgrade drives\n` +
         `  /unlock          — Temporarily unlock all scenarios & building tiers\n` +
-        `  /resettest       — Clear temporary /unlock & /buildfast toggles before a fresh clean run`;
+        `  /no-limit <pass> — Unlock all, unlimited Endless funds & auto-enable /buildfast\n` +
+        `  /resettest       — Clear temporary /unlock, /no-limit & /buildfast toggles`;
       this._appendDevOutput(msg);
       return { ok: true, action: 'help', tainted: false, message: msg };
     }
@@ -2944,16 +3096,23 @@ export class GameUI {
         this._appendDevOutput(err);
         return { ok: false, action: 'bad_pass', message: err };
       }
-      this._markActiveRunDevTainted();
+      if (hasActiveScenario) {
+        this._markActiveRunDevTainted();
+      }
       scenarios.setNoLimitActive(true);
+      scenarios.setBuildFastActive(true);
+      this.cb.onDevCheatAction?.({ type: 'enable_nolimit_buildfast' });
       this.cb.onDevUnlockChange?.(true);
       this.refreshAllVisible(this._lastContext);
-      const msg = '[DEV TEST] No-Limit mode ENABLED: All scenarios unlocked & Endless Khidmah set to Unlimited (অসীম) funds (Achievements & Gold Seals disabled).';
+      const msg = '[DEV TEST] No-Limit + BuildFast ENABLED: All scenarios unlocked, Endless Khidmah set to Unlimited (অসীম) funds, and instant construction/upgrades active.';
       this._appendDevOutput(msg);
       return { ok: true, action: 'no_limit', tainted: true, message: msg };
     }
 
     if (cmd === '/waqf') {
+      if (!requireActiveScenario()) {
+        return { ok: false, action: 'no_session', tainted: false, message: 'Load a scenario first to run this command' };
+      }
       const amount = Number(arg);
       if (!arg || !Number.isFinite(amount) || amount === 0) {
         const err = '[ERR] Usage: /waqf <amount> (e.g. /waqf 5000)';
@@ -2964,7 +3123,7 @@ export class GameUI {
       if (this.cb.onDevCheatAction) {
         const r = this.cb.onDevCheatAction({ type: 'waqf', amount });
         if (!r?.ok) {
-          const err = '[ERR] No active scenario session. Start a scenario first.';
+          const err = 'Load a scenario first to run this command';
           this._appendDevOutput(err);
           return { ok: false, action: 'no_session', message: err };
         }
@@ -2978,6 +3137,9 @@ export class GameUI {
     }
 
     if (cmd === '/amanah') {
+      if (!requireActiveScenario()) {
+        return { ok: false, action: 'no_session', tainted: false, message: 'Load a scenario first to run this command' };
+      }
       const amount = Number(arg);
       if (!arg || !Number.isFinite(amount) || amount === 0) {
         const err = '[ERR] Usage: /amanah <amount> (e.g. /amanah 1500)';
@@ -2988,7 +3150,7 @@ export class GameUI {
       if (this.cb.onDevCheatAction) {
         const r = this.cb.onDevCheatAction({ type: 'amanah', amount });
         if (!r?.ok) {
-          const err = '[ERR] No active scenario session. Start a scenario first.';
+          const err = 'Load a scenario first to run this command';
           this._appendDevOutput(err);
           return { ok: false, action: 'no_session', message: err };
         }
@@ -3002,11 +3164,14 @@ export class GameUI {
     }
 
     if (cmd === '/jumuah') {
+      if (!requireActiveScenario()) {
+        return { ok: false, action: 'no_session', tainted: false, message: 'Load a scenario first to run this command' };
+      }
       this._markActiveRunDevTainted();
       if (this.cb.onDevCheatAction) {
         const r = this.cb.onDevCheatAction({ type: 'jumuah' });
         if (!r?.ok) {
-          const err = '[ERR] No active scenario session. Start a scenario first.';
+          const err = 'Load a scenario first to run this command';
           this._appendDevOutput(err);
           return { ok: false, action: 'no_session', message: err };
         }
@@ -3020,11 +3185,14 @@ export class GameUI {
     }
 
     if (cmd === '/ramadan') {
+      if (!requireActiveScenario()) {
+        return { ok: false, action: 'no_session', tainted: false, message: 'Load a scenario first to run this command' };
+      }
       this._markActiveRunDevTainted();
       if (this.cb.onDevCheatAction) {
         const r = this.cb.onDevCheatAction({ type: 'ramadan' });
         if (!r?.ok) {
-          const err = '[ERR] No active scenario session. Start a scenario first.';
+          const err = 'Load a scenario first to run this command';
           this._appendDevOutput(err);
           return { ok: false, action: 'no_session', message: err };
         }
@@ -3039,12 +3207,50 @@ export class GameUI {
       return { ok: true, action: 'ramadan', tainted: true, message: msg };
     }
 
+    if (cmd === '/eid') {
+      if (!requireActiveScenario()) {
+        return { ok: false, action: 'no_session', tainted: false, message: 'Load a scenario first to run this command' };
+      }
+      const parsedPct = arg ? Number(arg) : null;
+      if (arg && (!Number.isFinite(parsedPct) || parsedPct < 0 || parsedPct > 100)) {
+        const err = '[ERR] Usage: /eid or /eid 80';
+        this._appendDevOutput(err);
+        return { ok: false, action: 'bad_arg', message: err };
+      }
+      this._markActiveRunDevTainted();
+      let eidReport = null;
+      if (this.cb.onDevCheatAction) {
+        const r = this.cb.onDevCheatAction({ type: 'eid', overrideMuslimPercent: parsedPct });
+        if (!r?.ok) {
+          const err = 'Load a scenario first to run this command';
+          this._appendDevOutput(err);
+          return { ok: false, action: 'no_session', message: err };
+        }
+        eidReport = r.eidReport || null;
+      } else if (simState) {
+        eidReport = simulation.triggerEidCelebration(scene, simState, clockState, {
+          overrideMuslimPercent: parsedPct,
+        });
+      }
+      this.refreshAllVisible(this._lastContext);
+      const tier = eidReport?.tier || (parsedPct >= 80 ? 2 : 1);
+      const msg =
+        tier >= 2
+          ? `[DEV TEST] Triggered Tier 2 Mahalla-Wide Eid (${eidReport?.muslimPercent ?? 80}% Muslim). Run marked [DEV TEST].`
+          : `[DEV TEST] Triggered Tier 1 Standard Eid (${eidReport?.muslimPercent ?? 0}% Muslim). Run marked [DEV TEST].`;
+      this._appendDevOutput(msg);
+      return { ok: true, action: 'eid', tainted: true, tier, eidReport, message: msg };
+    }
+
     if (cmd === '/storm') {
+      if (!requireActiveScenario()) {
+        return { ok: false, action: 'no_session', tainted: false, message: 'Load a scenario first to run this command' };
+      }
       this._markActiveRunDevTainted();
       if (this.cb.onDevCheatAction) {
         const r = this.cb.onDevCheatAction({ type: 'storm' });
         if (!r?.ok) {
-          const err = '[ERR] No active scenario session. Start a scenario first.';
+          const err = 'Load a scenario first to run this command';
           this._appendDevOutput(err);
           return { ok: false, action: 'no_session', message: err };
         }
@@ -3062,11 +3268,14 @@ export class GameUI {
     }
 
     if (cmd === '/clear') {
+      if (!requireActiveScenario()) {
+        return { ok: false, action: 'no_session', tainted: false, message: 'Load a scenario first to run this command' };
+      }
       this._markActiveRunDevTainted();
       if (this.cb.onDevCheatAction) {
         const r = this.cb.onDevCheatAction({ type: 'clear_weather' });
         if (!r?.ok) {
-          const err = '[ERR] No active scenario session. Start a scenario first.';
+          const err = 'Load a scenario first to run this command';
           this._appendDevOutput(err);
           return { ok: false, action: 'no_session', message: err };
         }
@@ -3159,6 +3368,10 @@ export class GameUI {
               : shortDesc;
       const showDistrictTag = hasDistrict && !config.isNatureLandscapeEntity(occ);
       msg = showDistrictTag ? `${name} (${distName})${extra}` : `${name}${extra}`;
+    } else if (tile.slotType === 'empty_rent_lot') {
+      msg = hasDistrict
+        ? `${i18n.t('inspect.emptyRentLotBanner')} (${distName})`
+        : i18n.t('inspect.emptyRentLotBanner');
     } else if (tile.slotType === 'city_dev_lot') {
       msg = hasDistrict
         ? `${i18n.t('terrain.city_dev_lot')} — ${distName} • ${i18n.t('inspect.cityDevLotHint')}`
@@ -3341,15 +3554,24 @@ export class GameUI {
     el('btn-inspect-pause').textContent = i18n.t(building.isPaused ? 'inspect.resume' : 'inspect.pause');
 
     const demBtn = el('btn-inspect-demolish');
+    const isPermWaqf = !placement.canDemolishOrVacateBuilding(building);
+    const isLeasedMusalla = config.isLeasedPrayerSpaceId(building.defId || building.spriteKey);
     const salvage = placement.computeDemolishSalvage(building);
-    if (this.demolishConfirmId === building.id) {
-      demBtn.textContent = i18n.t('inspect.confirmAction');
-    } else if (isLease) {
-      demBtn.textContent = i18n.t('inspect.endLease');
-    } else if (salvage > 0) {
-      demBtn.textContent = i18n.t('inspect.demolishWithSalvage', { salvage: i18n.formatMoney(salvage) });
-    } else {
-      demBtn.textContent = i18n.t('inspect.demolish');
+    if (demBtn) {
+      demBtn.disabled = isPermWaqf;
+      if (isPermWaqf) {
+        demBtn.textContent = i18n.t('inspect.permanentWaqfLocked');
+      } else if (this.demolishConfirmId === building.id) {
+        demBtn.textContent = i18n.t('inspect.confirmAction');
+      } else if (isLeasedMusalla) {
+        demBtn.textContent = i18n.t('inspect.endLeaseVacate');
+      } else if (isLease) {
+        demBtn.textContent = i18n.t('inspect.endLease');
+      } else if (salvage > 0) {
+        demBtn.textContent = i18n.t('inspect.demolishWithSalvage', { salvage: i18n.formatMoney(salvage) });
+      } else {
+        demBtn.textContent = i18n.t('inspect.demolish');
+      }
     }
 
     // 2 Purchasable Functional Upgrades (no sprite change)
@@ -3573,6 +3795,9 @@ export class GameUI {
     const diff = ctx.simState?.difficulty || ctx.difficulty || config.DEFAULT_DIFFICULTY;
     const ctrl = ctx.controlMode || config.DEFAULT_CONTROL_MODE;
     const resMode = ctx.resolutionMode || assets.getActiveResolutionMode() || config.DEFAULT_RESOLUTION_MODE;
+    const gfxQual =
+      config.normalizeGraphicsQuality(ctx.graphicsQuality || ctx.renderer?.graphicsQuality) ||
+      config.GRAPHICS_QUALITY_MODES.HIGH;
 
     for (const b of document.querySelectorAll('.settings-lang-btn')) {
       b.classList.toggle('is-active', b.getAttribute('data-set-lang') === lang);
@@ -3600,6 +3825,9 @@ export class GameUI {
     }
     for (const b of document.querySelectorAll('.settings-res-btn')) {
       b.classList.toggle('is-active', b.getAttribute('data-set-res') === resMode);
+    }
+    for (const b of document.querySelectorAll('.settings-gfx-btn')) {
+      b.classList.toggle('is-active', b.getAttribute('data-set-gfx') === gfxQual);
     }
 
     el('btn-settings-grid')?.classList.toggle('is-active', Boolean(ctx.scene?.showGridLines));
@@ -3677,6 +3905,18 @@ export class GameUI {
       }
 
       if (isTut) {
+        if (currentScenario?.id === scenarios.TUTORIAL_SCENARIO_ID) {
+          const tut2Btn = document.createElement('button');
+          tut2Btn.type = 'button';
+          tut2Btn.className = 'pixel-btn pixel-btn-emerald';
+          tut2Btn.textContent = i18n.t('outcome.continueToTut2');
+          tut2Btn.addEventListener('click', () => {
+            modal.classList.add('hidden');
+            this.cb.onStartTutorial?.(scenarios.TUTORIAL_STEWARDSHIP_SCENARIO_ID);
+          });
+          actionsEl.appendChild(tut2Btn);
+        }
+
         const s1Btn = document.createElement('button');
         s1Btn.type = 'button';
         s1Btn.className = 'pixel-btn pixel-btn-gold';
@@ -4148,13 +4388,30 @@ export class GameUI {
 
   syncGuidedPulse(ctx) {
     if (!ctx) return;
+    if (ctx.simState) {
+      simulation.pruneResolvedAdvisorAlerts(ctx.scene, ctx.simState, ctx.clockState);
+    }
     const isGuided = ctx.simState?.difficulty === config.DIFFICULTY_MODES.GUIDED;
     el('btn-toggle-pulse')?.classList.toggle('hidden', !isGuided);
     if (!isGuided) {
       this.pulseDrawerOpen = false;
+      this._activePulseToastKey = null;
       el('pulse-panel')?.classList.add('hidden');
       el('pulse-toast')?.classList.add('hidden');
     } else {
+      if (this._activePulseToastKey) {
+        const stillActive = (ctx.simState?.advisorQueue || []).some(
+          (item) => item && item.key === this._activePulseToastKey
+        );
+        if (!stillActive) {
+          this._activePulseToastKey = null;
+          if (this.pulseToastTimer) {
+            clearTimeout(this.pulseToastTimer);
+            this.pulseToastTimer = null;
+          }
+          el('pulse-toast')?.classList.add('hidden');
+        }
+      }
       this.renderPulseDrawer(ctx);
     }
   }
@@ -4203,12 +4460,90 @@ export class GameUI {
     const toast = el('pulse-toast');
     if (!toast || !isGuided || !entry) return;
 
+    this._activePulseToastKey = entry.key || null;
     toast.textContent = i18n.t(entry.key, entry.params);
     toast.classList.remove('hidden');
     if (this.pulseToastTimer) clearTimeout(this.pulseToastTimer);
     this.pulseToastTimer = setTimeout(() => {
+      this._activePulseToastKey = null;
       toast.classList.add('hidden');
     }, 5200);
+  }
+
+  openGuideHubModal(ctx, { tab = null, chapter = null } = {}) {
+    if (ctx) this._lastContext = ctx;
+    if (tab === 'tutorials' || tab === 'docs') {
+      this.guideHubTab = tab;
+    }
+    if (Number.isInteger(chapter) && chapter >= 1 && chapter <= 6) {
+      this.guideDocChapter = chapter;
+    }
+    const modal = el('guide-modal');
+    if (!modal) return;
+    this.renderGuideHubModal(this._lastContext);
+    modal.classList.remove('hidden');
+  }
+
+  renderGuideHubModal(ctx = this._lastContext) {
+    if (ctx) this._lastContext = ctx;
+    const isDocs = this.guideHubTab === 'docs';
+    el('btn-guide-tab-tutorials')?.classList.toggle('is-active', !isDocs);
+    el('btn-guide-tab-tutorials')?.classList.toggle('pixel-btn-gold', !isDocs);
+    el('btn-guide-tab-docs')?.classList.toggle('is-active', isDocs);
+    el('btn-guide-tab-docs')?.classList.toggle('pixel-btn-gold', isDocs);
+    el('guide-pane-tutorials')?.classList.toggle('hidden', isDocs);
+    el('guide-pane-docs')?.classList.toggle('hidden', !isDocs);
+
+    const prog = this._lastContext?.progression;
+    const t1Done = Boolean(prog?.tutorialCompleted);
+    const t2Done = Boolean(prog?.tutorialStewardshipCompleted);
+    const s1El = el('guide-tut1-status');
+    if (s1El) {
+      s1El.textContent = `✓ ${i18n.t('scenario.completedBadge')}`;
+      s1El.classList.toggle('hidden', !t1Done);
+    }
+    const s2El = el('guide-tut2-status');
+    if (s2El) {
+      s2El.textContent = `✓ ${i18n.t('scenario.completedBadge')}`;
+      s2El.classList.toggle('hidden', !t2Done);
+    }
+
+    for (const chBtn of document.querySelectorAll('.guide-doc-tab')) {
+      const chNum = Number(chBtn.getAttribute('data-doc-ch')) || 1;
+      chBtn.classList.toggle('is-active', chNum === this.guideDocChapter);
+    }
+
+    const reader = el('guide-doc-reader');
+    if (reader) {
+      reader.innerHTML = '';
+      const ch = Math.max(1, Math.min(6, this.guideDocChapter || 1));
+      const heading = document.createElement('h3');
+      heading.className = 'guide-doc-heading';
+      heading.textContent = i18n.t(`guide.ch${ch}.title`);
+
+      const lead = document.createElement('p');
+      lead.className = 'guide-doc-lead';
+      lead.textContent = i18n.t(`guide.ch${ch}.lead`);
+
+      const grid = document.createElement('div');
+      grid.className = 'guide-grid';
+      for (const idx of [1, 2, 3]) {
+        const card = document.createElement('div');
+        card.className = 'guide-item';
+        const st = document.createElement('strong');
+        st.textContent = i18n.t(`guide.ch${ch}.c${idx}Title`);
+        const p = document.createElement('p');
+        p.textContent = i18n.t(`guide.ch${ch}.c${idx}Body`);
+        card.append(st, p);
+        grid.appendChild(card);
+      }
+
+      const tip = document.createElement('div');
+      tip.className = 'guide-tip-box';
+      tip.textContent = i18n.t(`guide.ch${ch}.tip`);
+
+      reader.append(heading, lead, grid, tip);
+    }
   }
 
   refreshAllVisible(ctx) {
@@ -4249,6 +4584,9 @@ export class GameUI {
     }
     if (!el('achievements-modal')?.classList.contains('hidden')) {
       this.renderAchievementsModal(this._lastContext);
+    }
+    if (!el('guide-modal')?.classList.contains('hidden')) {
+      this.renderGuideHubModal(this._lastContext);
     }
     if (this.pendingEventConfig) {
       this.renderEventModalOptions();

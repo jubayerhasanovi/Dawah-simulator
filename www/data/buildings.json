@@ -10,12 +10,15 @@
       "allowedTileTypes": [
         "empty_land",
         "vacant_lot",
+        "empty_rent_lot",
         "leasable_storefront"
       ],
-      "buildCost": 1200,
+      "buildCost": 450,
       "ikhlasDiscountCost": null,
-      "dailyUpkeep": 35,
-      "leaseExtraRent": 20,
+      "dailyUpkeep": 22,
+      "leaseExtraRent": 0,
+      "monthlyRent": 90,
+      "isLeasedSpace": true,
       "dailyWaqfIncome": 0,
       "coverageRadius": 3,
       "noiseRadius": 0,
@@ -73,12 +76,15 @@
       "canLeaseStorefront": false,
       "allowedTileTypes": [
         "empty_land",
-        "vacant_lot"
+        "vacant_lot",
+        "empty_rent_lot"
       ],
       "buildCost": 4500,
       "ikhlasDiscountCost": null,
       "dailyUpkeep": 110,
       "leaseExtraRent": 0,
+      "monthlyRent": 0,
+      "isPermanentWaqf": true,
       "dailyWaqfIncome": 0,
       "coverageRadius": 5,
       "noiseRadius": 1,
@@ -142,6 +148,7 @@
           "cost": 1100,
           "modifiers": {
             "noiseRadius": -1,
+            "oldMuslimCapacity": 25,
             "trustDeltaPerDay": 0.5,
             "sadaqahMultiplier": 1.15
           }
@@ -157,12 +164,15 @@
       "canLeaseStorefront": false,
       "allowedTileTypes": [
         "empty_land",
-        "vacant_lot"
+        "vacant_lot",
+        "empty_rent_lot"
       ],
       "buildCost": 25000,
       "ikhlasDiscountCost": 6250,
       "dailyUpkeep": 220,
       "leaseExtraRent": 0,
+      "monthlyRent": 0,
+      "isPermanentWaqf": true,
       "dailyWaqfIncome": 0,
       "coverageRadius": 8,
       "noiseRadius": 2,
@@ -229,6 +239,7 @@
           "cost": 3200,
           "modifiers": {
             "noiseRadius": -1,
+            "oldMuslimCapacity": 60,
             "popularityPerDay": 65,
             "sadaqahMultiplier": 1.2
           }

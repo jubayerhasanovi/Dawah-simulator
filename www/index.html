@@ -448,20 +448,83 @@
       </div>
     </div>
 
-    <!-- Principles & How-to-Play Guide Modal -->
+    <!-- Dedicated In-Game "How to Play & Field Guide" Hub Screen (2 Interactive Tutorials + 6-Chapter Bilingual Documentation) -->
     <div id="guide-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="guide-modal-title">
-      <div class="modal-card pixel-panel modal-wide modal-scroll">
+      <div class="modal-card pixel-panel modal-wide modal-scroll guide-hub-card">
         <div class="modal-header-row">
-          <h2 id="guide-modal-title" data-i18n="guide.title">Core Principles &amp; How to Play</h2>
-          <button type="button" id="btn-guide-close" class="pixel-btn" data-i18n="menu.close">Close</button>
+          <h2 id="guide-modal-title" data-i18n="guide.hubTitle">How to Play &amp; Field Guide</h2>
+          <div class="option-row">
+            <button type="button" id="btn-guide-lang" class="pixel-btn pixel-btn-gold" aria-label="Toggle Language">
+              <span data-i18n="app.langShort">EN | বাং</span>
+            </button>
+            <button type="button" id="btn-guide-close" class="pixel-btn" data-i18n="menu.close">Close</button>
+          </div>
         </div>
-        <div class="guide-grid">
-          <div class="guide-item"><strong data-i18n="guide.p1Title"></strong><p data-i18n="guide.p1Body"></p></div>
-          <div class="guide-item"><strong data-i18n="guide.p2Title"></strong><p data-i18n="guide.p2Body"></p></div>
-          <div class="guide-item"><strong data-i18n="guide.p3Title"></strong><p data-i18n="guide.p3Body"></p></div>
-          <div class="guide-item"><strong data-i18n="guide.p4Title"></strong><p data-i18n="guide.p4Body"></p></div>
-          <div class="guide-item"><strong data-i18n="guide.modesTitle"></strong><p data-i18n="guide.modesBody"></p></div>
+
+        <div class="guide-hub-tabs" role="tablist">
+          <button type="button" id="btn-guide-tab-tutorials" class="pixel-btn pixel-btn-gold guide-hub-tab-btn is-active" data-guide-tab="tutorials" data-i18n="guide.tabTutorials">Interactive Tutorials</button>
+          <button type="button" id="btn-guide-tab-docs" class="pixel-btn guide-hub-tab-btn" data-guide-tab="docs" data-i18n="guide.tabDocs">Comprehensive Field Guide</button>
         </div>
+
+        <!-- Section A: Interactive Tutorials (2 Cards — Scenario 0 & Scenario 0.5) -->
+        <div id="guide-pane-tutorials" class="guide-hub-pane">
+          <p class="currency-demo" data-i18n="guide.tutIntroNote">Practice step-by-step in Guided Mode at your own pace. Tutorials never affect your saved campaign run or Khidmah Milestones.</p>
+          <div class="guide-tut-cards">
+            <!-- Tutorial 1: Core Basics (Scenario 0) -->
+            <article id="guide-tut-card-0" class="guide-tut-card">
+              <div class="guide-tut-card-top">
+                <span class="pill pill-ok" data-i18n="guide.tut1Badge">Tutorial 1 • Scenario 0</span>
+                <span id="guide-tut1-status" class="pill pill-gold hidden"></span>
+              </div>
+              <h3 class="guide-tut-title" data-i18n="guide.tut1Title">Core Basics: First Steps of Khidmah</h3>
+              <p class="modal-note" data-i18n="guide.tut1Desc">Friendly beginner walkthrough of camera controls, neighborhood service, leased prayer spaces, and Waqf sustainability.</p>
+              <ul class="guide-tut-list">
+                <li data-i18n="guide.tut1Item1">Camera pan/zoom &amp; 1×/2×/4× game speed controls</li>
+                <li data-i18n="guide.tut1Item2">Leased Corner Musalla (+ Empty Rent Lot when vacated) &amp; Waqf Halal Shop</li>
+                <li data-i18n="guide.tut1Item3">Neighborhood Walking Reach, Soft Road Access &amp; Popularity / Trust / Ikhlas</li>
+                <li data-i18n="guide.tut1Item4">Tapping a placed mosque to view its interior &amp; give it a custom name</li>
+              </ul>
+              <div class="modal-actions">
+                <button type="button" id="btn-launch-tut-0" class="pixel-btn pixel-btn-gold" data-i18n="guide.launchTut1Btn">Play Tutorial 1 (Scenario 0)</button>
+              </div>
+            </article>
+
+            <!-- Tutorial 2: Stewardship & Growth (Scenario 0.5) -->
+            <article id="guide-tut-card-05" class="guide-tut-card">
+              <div class="guide-tut-card-top">
+                <span class="pill pill-gold" data-i18n="guide.tut2Badge">Tutorial 2 • Scenario 0.5</span>
+                <span id="guide-tut2-status" class="pill pill-ok hidden"></span>
+              </div>
+              <h3 class="guide-tut-title" data-i18n="guide.tut2Title">Stewardship &amp; Growth: Amanah &amp; Upgrades</h3>
+              <p class="modal-note" data-i18n="guide.tut2Desc">Optional intermediate walkthrough of ring-fenced masjid stewardship, staff stipends, community Sadaqah drives, and Hijri seasons.</p>
+              <ul class="guide-tut-list">
+                <li data-i18n="guide.tut2Item1">Waqf Treasury vs. ring-fenced Amanah Pool &amp; Daily Sadaqah</li>
+                <li data-i18n="guide.tut2Item2">Monthly Staff Hadiya &amp; Monthly Rent (Modest vs. Generous + 6-day grace period)</li>
+                <li data-i18n="guide.tut2Item3">Building Upgrades (100% Waqf, 50/50 Split, Sadaqah Drive + Donation Fatigue)</li>
+                <li data-i18n="guide.tut2Item4">Planning around Friday Jumu'ah, Ramadan Barakah &amp; Two-Level Eid</li>
+              </ul>
+              <div class="modal-actions">
+                <button type="button" id="btn-launch-tut-05" class="pixel-btn pixel-btn-emerald" data-i18n="guide.launchTut2Btn">Play Tutorial 2 (Scenario 0.5)</button>
+              </div>
+            </article>
+          </div>
+        </div>
+
+        <!-- Section B: Comprehensive Field Guide / Documentation Reader (6 Chapters in EN & BN) -->
+        <div id="guide-pane-docs" class="guide-hub-pane hidden">
+          <div class="guide-docs-layout">
+            <nav id="guide-doc-nav" class="guide-doc-nav" aria-label="Field Guide Chapters">
+              <button type="button" class="pixel-btn guide-doc-tab is-active" data-doc-ch="1" data-i18n="guide.ch1.nav">1. Map, Roads &amp; Lots</button>
+              <button type="button" class="pixel-btn guide-doc-tab" data-doc-ch="2" data-i18n="guide.ch2.nav">2. Waqf &amp; Amanah</button>
+              <button type="button" class="pixel-btn guide-doc-tab" data-doc-ch="3" data-i18n="guide.ch3.nav">3. Staff &amp; Hadiya</button>
+              <button type="button" class="pixel-btn guide-doc-tab" data-doc-ch="4" data-i18n="guide.ch4.nav">4. Upgrades &amp; Drives</button>
+              <button type="button" class="pixel-btn guide-doc-tab" data-doc-ch="5" data-i18n="guide.ch5.nav">5. Hijri, Weather &amp; Eid</button>
+              <button type="button" class="pixel-btn guide-doc-tab" data-doc-ch="6" data-i18n="guide.ch6.nav">6. Trust, Ikhlas &amp; Hard</button>
+            </nav>
+            <div id="guide-doc-reader" class="guide-doc-reader"></div>
+          </div>
+        </div>
+
         <div id="guide-apk-wrap" class="modal-actions">
           <a id="guide-download-apk" class="apk-download-link" href="./downloads/islamic-dawah-tycoon.apk" download="islamic-dawah-tycoon.apk">
             <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M7 2 H9 V8 H12 L8 12 L4 8 H7 Z" fill="currentColor"/><rect x="3" y="13" width="10" height="2" fill="currentColor"/></svg>
@@ -514,6 +577,15 @@
           <div class="option-row">
             <button type="button" class="pixel-btn settings-res-btn" data-set-res="hd" data-i18n="settings.resolution.hd">Crisp HD Pixel (2×)</button>
             <button type="button" class="pixel-btn settings-res-btn" data-set-res="retro" data-i18n="settings.resolution.retro">Classic Retro (1×)</button>
+          </div>
+        </div>
+
+        <div class="modal-section">
+          <label class="modal-label" data-i18n="settings.graphicsQuality">Graphics Quality</label>
+          <div class="option-row">
+            <button type="button" class="pixel-btn settings-gfx-btn" data-set-gfx="low" data-i18n="settings.graphicsQuality.low">Low (1.0× DPR)</button>
+            <button type="button" class="pixel-btn settings-gfx-btn" data-set-gfx="balanced" data-i18n="settings.graphicsQuality.balanced">Balanced</button>
+            <button type="button" class="pixel-btn settings-gfx-btn" data-set-gfx="high" data-i18n="settings.graphicsQuality.high">High</button>
           </div>
         </div>
 
@@ -759,7 +831,7 @@
     <!-- Comprehensive Bilingual Building Info & Inspection Modal (`ⓘ` on Build Cards + Tap-to-Inspect on Map) -->
     <div id="building-info-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="binfo-name">
       <div class="modal-card pixel-panel modal-wide modal-scroll binfo-modal-card">
-        <!-- Lazy-Loaded 16:9 Masjid Interior Backdrop (Zero WebGL VRAM, Zero backdrop-filter blur) -->
+        <!-- Lazy-Loaded Masjid Interior Backdrop (Zero WebGL VRAM, Zero backdrop-filter blur) -->
         <div id="binfo-interior-banner" class="binfo-interior-banner hidden">
           <img id="binfo-interior-img" class="binfo-interior-img" alt="" loading="lazy" decoding="async" width="800" height="450">
           <div class="binfo-interior-gradient" aria-hidden="true"></div>
@@ -874,7 +946,7 @@
           </div>
           <button type="button" id="btn-achievements-close" class="pixel-btn" data-i18n="menu.close">Close</button>
         </div>
-        <p class="modal-note" data-i18n="ach.gatingNote">Earned exclusively in clean Campaign Scenarios (1–13) and Endless Khidmah. Disabled in Tutorial, Custom Scenarios, and [DEV TEST] sessions.</p>
+        <p id="achievements-gating-note" class="modal-note" data-i18n="ach.gatingNote">Earned in Campaign Scenarios (1–13) and Endless Khidmah. Tutorials and Custom Scenarios do not unlock milestones.</p>
         <div id="achievements-list" class="achievements-grid"></div>
       </div>
     </div>

@@ -17,6 +17,7 @@ import { isPrayerSpaceId } from './config.js';
 import {
   CAMPAIGN_SCENARIO_IDS,
   TUTORIAL_SCENARIO_ID,
+  TUTORIAL_SCENARIO_IDS,
   isDevUnlockActive,
   isNoLimitActive,
 } from './scenarios.js';
@@ -93,8 +94,12 @@ export function evaluateAchievements({
   if (!scenarioDef || !simState) return [];
 
   // STRICT ANTI-CHEESE GATING:
-  // 1. Never evaluate or unlock in Scenario 0 (Interactive Tutorial)
-  if (scenarioDef.id === TUTORIAL_SCENARIO_ID || scenarioDef.isTutorial) {
+  // 1. Never evaluate or unlock in Scenario 0 or Scenario 0.5 (Interactive Tutorials)
+  if (
+    scenarioDef.id === TUTORIAL_SCENARIO_ID ||
+    TUTORIAL_SCENARIO_IDS.includes(scenarioDef.id) ||
+    scenarioDef.isTutorial
+  ) {
     return [];
   }
   // 2. Never unlock in Custom Scenarios or Editor Test-Play

@@ -278,6 +278,7 @@ export class InputController {
 
     if (this.mouseDown && this.ghostDragging) {
       const grid = this.renderer.screenToGrid(pt.x, pt.y);
+      if (this.onHoverChange) this.onHoverChange(grid);
       if (
         !this.lastGhostGrid ||
         grid.gx !== this.lastGhostGrid.gx ||

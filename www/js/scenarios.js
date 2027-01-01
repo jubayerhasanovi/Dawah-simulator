@@ -20,6 +20,11 @@ const CITY_2X2_SET = new Set(CITY_2X2_SPRITE_KEYS);
 const CITY_3X3_SET = new Set(CITY_3X3_SPRITE_KEYS);
 
 export const TUTORIAL_SCENARIO_ID = 'tutorial_0';
+export const TUTORIAL_STEWARDSHIP_SCENARIO_ID = 'tutorial_0_5';
+export const TUTORIAL_SCENARIO_IDS = Object.freeze([
+  TUTORIAL_SCENARIO_ID,
+  TUTORIAL_STEWARDSHIP_SCENARIO_ID,
+]);
 
 export const CAMPAIGN_SCENARIO_IDS = Object.freeze([
   's1',
@@ -244,7 +249,12 @@ export function isScenarioUnlocked(scenarioId, progression) {
   if (scenarioId === 'endless') {
     return isEndlessUnlocked(progression);
   }
-  if (scenarioId === TUTORIAL_SCENARIO_ID || scenarioId === 's1') {
+  if (
+    scenarioId === TUTORIAL_SCENARIO_ID ||
+    scenarioId === TUTORIAL_STEWARDSHIP_SCENARIO_ID ||
+    scenariosById.get(scenarioId)?.isTutorial ||
+    scenarioId === 's1'
+  ) {
     return Boolean(scenariosById.has(scenarioId));
   }
   const idx = CAMPAIGN_SCENARIO_IDS.indexOf(scenarioId);
@@ -374,13 +384,40 @@ export function buildScenarioScene(scenarioId) {
     }
   }
 
+  // 4b. Dedicated Empty Rent Lots (`empty_rent_lot` — prepared 1x1/NxN roadside buildable/leasable pads)
+  for (const erl of map.emptyRentLots || []) {
+    const ex = Array.isArray(erl) ? erl[0] : erl?.gx;
+    const ey = Array.isArray(erl) ? erl[1] : erl?.gy;
+    const eSize = Array.isArray(erl) ? (erl[2] || 1) : (erl?.size || 1);
+    for (let dy = 0; dy < eSize; dy++) {
+      for (let dx = 0; dx < eSize; dx++) {
+        const tx = ex + dx;
+        const ty = ey + dy;
+        if (!inBounds(tx, ty)) continue;
+        const tile = grid[ty][tx];
+        if (tile.terrain === 'road' || tile.terrain === 'water' || tile.terrain === 'sea' || tile.occupiedBy || occupiedGrid[ty][tx]) {
+          continue;
+        }
+        tile.slotType = 'empty_rent_lot';
+        occupiedGrid[ty][tx] = 1;
+      }
+    }
+  }
+
   // 5. Optional urban city_dev_lot plots (background city organic growth, separate from player vacant_lot)
   for (const dl of map.cityDevLots || []) {
     const dx = Array.isArray(dl) ? dl[0] : dl?.gx;
     const dy = Array.isArray(dl) ? dl[1] : dl?.gy;
     if (!inBounds(dx, dy)) continue;
     const tile = grid[dy][dx];
-    if (tile.terrain === 'road' || tile.terrain === 'water' || tile.terrain === 'sea' || tile.slotType === 'vacant_lot' || tile.occupiedBy) {
+    if (
+      tile.terrain === 'road' ||
+      tile.terrain === 'water' ||
+      tile.terrain === 'sea' ||
+      tile.slotType === 'vacant_lot' ||
+      tile.slotType === 'empty_rent_lot' ||
+      tile.occupiedBy
+    ) {
       continue;
     }
     tile.slotType = 'city_dev_lot';
@@ -403,7 +440,13 @@ export function buildScenarioScene(scenarioId) {
         const tx = cs.gx + dx;
         const ty = cs.gy + dy;
         const t = grid[ty][tx];
-        if (t.terrain === 'road' || t.occupiedBy || occupiedGrid[ty][tx] || t.slotType === 'vacant_lot') {
+        if (
+          t.terrain === 'road' ||
+          t.occupiedBy ||
+          occupiedGrid[ty][tx] ||
+          t.slotType === 'vacant_lot' ||
+          t.slotType === 'empty_rent_lot'
+        ) {
           blocked = true;
           break;
         }
@@ -509,7 +552,11 @@ export function buildScenarioScene(scenarioId) {
         if (nt.terrain === 'road' || nt.terrain === 'plaza' || nt.terrain === 'sidewalk') {
           return true;
         }
-        if (nt.slotType === 'vacant_lot' || nt.slotType === 'city_dev_lot') {
+        if (
+          nt.slotType === 'vacant_lot' ||
+          nt.slotType === 'city_dev_lot' ||
+          nt.slotType === 'empty_rent_lot'
+        ) {
           return true;
         }
         if (nt.occupiedBy && !isNatureLandscapeEntity(nt.occupiedBy)) {

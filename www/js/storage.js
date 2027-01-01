@@ -13,12 +13,20 @@ import {
   DEFAULT_DIFFICULTY,
   DEFAULT_LANGUAGE,
   DEFAULT_RESOLUTION_MODE,
+  detectDefaultGraphicsQuality,
   DIFFICULTY_MODES,
+  FULL_DAY_DURATION_SEC,
   LANGUAGES,
+  normalizeGraphicsQuality,
   RESOLUTION_MODES,
   STORAGE_KEY_PREFIX,
 } from './config.js';
-import { CAMPAIGN_SCENARIO_IDS, TUTORIAL_SCENARIO_ID, isEndlessUnlocked } from './scenarios.js';
+import {
+  CAMPAIGN_SCENARIO_IDS,
+  TUTORIAL_SCENARIO_ID,
+  TUTORIAL_STEWARDSHIP_SCENARIO_ID,
+  isEndlessUnlocked,
+} from './scenarios.js';
 import { isValidAchievementId } from './achievements.js';
 import { createDefaultSampleCustomScenarios } from './scenario_io.js';
 
@@ -85,6 +93,7 @@ export function getDefaultSettings() {
     controlMode: DEFAULT_CONTROL_MODE,
     difficulty: DEFAULT_DIFFICULTY,
     resolutionMode: DEFAULT_RESOLUTION_MODE,
+    graphicsQuality: detectDefaultGraphicsQuality(),
     hapticsEnabled: true,
     showGridLines: false,
     showDistrictOverlay: false,
@@ -131,6 +140,9 @@ export function loadSettings(backend = null) {
       ? RESOLUTION_MODES.RETRO
       : DEFAULT_RESOLUTION_MODE;
 
+  const graphicsQuality =
+    normalizeGraphicsQuality(parsed?.graphicsQuality) || defaults.graphicsQuality;
+
   const rawVol = Number(parsed?.sfxVolume);
   const sfxVolume = Number.isFinite(rawVol) ? Math.max(0, Math.min(100, Math.round(rawVol))) : 70;
 
@@ -140,6 +152,7 @@ export function loadSettings(backend = null) {
     controlMode,
     difficulty,
     resolutionMode,
+    graphicsQuality,
     hapticsEnabled: parsed?.hapticsEnabled !== undefined ? Boolean(parsed.hapticsEnabled) : true,
     showGridLines: Boolean(parsed?.showGridLines),
     showDistrictOverlay: Boolean(parsed?.showDistrictOverlay),
@@ -181,6 +194,7 @@ export function getDefaultProgression() {
     achievements: [],
     endlessUnlocked: false,
     tutorialCompleted: false,
+    tutorialStewardshipCompleted: false,
     firstLaunchSeen: false,
   };
 }
@@ -221,6 +235,7 @@ export function loadProgression(backend = null) {
     achievements,
     endlessUnlocked: false,
     tutorialCompleted: Boolean(parsed.tutorialCompleted),
+    tutorialStewardshipCompleted: Boolean(parsed.tutorialStewardshipCompleted),
     firstLaunchSeen: Boolean(parsed.firstLaunchSeen),
   };
   next.endlessUnlocked = isEndlessUnlocked(next);
@@ -257,6 +272,7 @@ export function saveProgression(progression, backend = null) {
     achievements,
     endlessUnlocked: false,
     tutorialCompleted: Boolean(progression?.tutorialCompleted),
+    tutorialStewardshipCompleted: Boolean(progression?.tutorialStewardshipCompleted),
     firstLaunchSeen: Boolean(progression?.firstLaunchSeen),
   };
   next.endlessUnlocked = isEndlessUnlocked(next);
@@ -289,6 +305,9 @@ export function markScenarioCompleted(scenarioId, optionsOrBackend = null, maybe
   if (scenarioId === TUTORIAL_SCENARIO_ID) {
     prog.tutorialCompleted = true;
     prog.firstLaunchSeen = true;
+  } else if (scenarioId === TUTORIAL_STEWARDSHIP_SCENARIO_ID) {
+    prog.tutorialStewardshipCompleted = true;
+    prog.firstLaunchSeen = true;
   } else if (CAMPAIGN_SCENARIO_IDS.includes(scenarioId)) {
     if (!prog.completedScenarios.includes(scenarioId)) {
       prog.completedScenarios.push(scenarioId);
@@ -300,9 +319,21 @@ export function markScenarioCompleted(scenarioId, optionsOrBackend = null, maybe
   return saveProgression(prog, backend);
 }
 
-export function markTutorialCompleted(backend = null) {
+export function markTutorialCompleted(scenarioIdOrBackend = null, maybeBackend = null) {
+  const isBackendArg =
+    scenarioIdOrBackend &&
+    typeof scenarioIdOrBackend === 'object' &&
+    typeof scenarioIdOrBackend.getItem === 'function';
+  const scenarioId =
+    typeof scenarioIdOrBackend === 'string' ? scenarioIdOrBackend : TUTORIAL_SCENARIO_ID;
+  const backend = isBackendArg ? scenarioIdOrBackend : maybeBackend;
+
   const prog = loadProgression(backend);
-  prog.tutorialCompleted = true;
+  if (scenarioId === TUTORIAL_STEWARDSHIP_SCENARIO_ID) {
+    prog.tutorialStewardshipCompleted = true;
+  } else {
+    prog.tutorialCompleted = true;
+  }
   prog.firstLaunchSeen = true;
   return saveProgression(prog, backend);
 }
@@ -349,6 +380,10 @@ export function serializeGameState({
       constructionDaysTotal: b.constructionDaysTotal ?? 1,
       constructionDaysLeft: b.constructionDaysLeft ?? b.constructionDaysRemaining ?? 0,
       constructionDaysRemaining: b.constructionDaysRemaining ?? b.constructionDaysLeft ?? 0,
+      remainingBuildSeconds:
+        typeof b.remainingBuildSeconds === 'number'
+          ? b.remainingBuildSeconds
+          : (b.constructionDaysLeft ?? b.constructionDaysRemaining ?? 0) * FULL_DAY_DURATION_SEC,
       isPaused: Boolean(b.isPaused),
       upgradesPurchased: Array.isArray(b.upgradesPurchased) ? [...b.upgradesPurchased] : [],
       activeUpgradeDrive: b.activeUpgradeDrive ? { ...b.activeUpgradeDrive } : null,
@@ -413,6 +448,9 @@ export function serializeGameState({
           activeSeasonalEvent: simState.activeSeasonalEvent
             ? { ...simState.activeSeasonalEvent }
             : null,
+          activeEidCelebration: simState.activeEidCelebration
+            ? { ...simState.activeEidCelebration }
+            : null,
           seasonalCooldownDays: simState.seasonalCooldownDays ?? 3.5,
           seasonalSeq: simState.seasonalSeq ?? 0,
           advisorQueue: Array.isArray(simState.advisorQueue)
@@ -437,6 +475,19 @@ export function serializeGameState({
       ? {
           cityDevTimerDays: scene.cityDevTimerDays || 0,
           cityDevSeq: scene.cityDevSeq || 0,
+          emptyRentLots: (() => {
+            const lots = [];
+            if (Array.isArray(scene.tiles)) {
+              for (let gy = 0; gy < scene.height; gy++) {
+                for (let gx = 0; gx < scene.width; gx++) {
+                  if (scene.tiles[gy]?.[gx]?.slotType === 'empty_rent_lot') {
+                    lots.push([gx, gy]);
+                  }
+                }
+              }
+            }
+            return lots;
+          })(),
           cityEntries: (scene.structures || [])
             .filter((s) => !s.isPlayer && (s.fromCityDevLot || (s.constructionDaysTotal || 0) > 0))
             .map((s) => ({

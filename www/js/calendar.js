@@ -17,6 +17,9 @@ import {
   BUSY_MODES,
   DAY_PHASES,
   DAYS_PER_MONTH,
+  DHUL_HIJJAH_MONTH,
+  EID_AL_ADHA_DAY,
+  EID_AL_FITR_DAY,
   FRAME_INDEX,
   FULL_DAY_DURATION_SEC,
   JUMUAH_DAY,
@@ -25,6 +28,7 @@ import {
   MORNING_DURATION_SEC,
   NIGHT_DURATION_SEC,
   RAMADAN_MONTH,
+  SHAWWAL_MONTH,
   SPEED_MULTIPLIERS,
   SPEED_NORMAL,
   SPEED_PAUSED,
@@ -54,6 +58,21 @@ export function isJumuah(clock) {
 
 export function isRamadan(clock) {
   return clock?.month === RAMADAN_MONTH;
+}
+
+export function getEidType(clock) {
+  if (!clock) return null;
+  if (clock.month === SHAWWAL_MONTH && clock.day === EID_AL_FITR_DAY) {
+    return 'eid_al_fitr';
+  }
+  if (clock.month === DHUL_HIJJAH_MONTH && (clock.day === EID_AL_ADHA_DAY || clock.day === 10)) {
+    return 'eid_al_adha';
+  }
+  return null;
+}
+
+export function isEid(clock) {
+  return getEidType(clock) !== null;
 }
 
 export function getDaysUntilMonthRollover(clock) {
@@ -234,10 +253,10 @@ export function resolveStructureFrameIndex(structure, clock) {
 
   const busyMode = getSpriteBusyMode(structure.spriteKey);
   if (busyMode === BUSY_MODES.RAMADAN) {
-    return isRamadan(clock) ? FRAME_INDEX.BUSY : dayOrNight;
+    return (isRamadan(clock) || isEid(clock)) ? FRAME_INDEX.BUSY : dayOrNight;
   }
   if (busyMode === BUSY_MODES.JUMUAH_RAMADAN) {
-    return (isJumuah(clock) || isRamadan(clock)) ? FRAME_INDEX.BUSY : dayOrNight;
+    return (isJumuah(clock) || isRamadan(clock) || isEid(clock)) ? FRAME_INDEX.BUSY : dayOrNight;
   }
 
   // 'never' (strictly Day/Night only)
@@ -250,7 +269,7 @@ export function resolveStructureFrameIndex(structure, clock) {
 export function syncSceneFrames(scene, clock) {
   if (!scene) return;
   const night = isNightPhase(clock);
-  const busyCalendar = isJumuah(clock) || isRamadan(clock);
+  const busyCalendar = isJumuah(clock) || isRamadan(clock) || isEid(clock);
 
   scene.isNight = night;
   scene.isBusyNight = night && busyCalendar;

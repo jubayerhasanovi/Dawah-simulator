@@ -1,24 +1,31 @@
 /**
- * Interactive 6-Step In-Game Tutorial Controller for Scenario 0
- * ("First Steps of Khidmah" / "খিদমতের প্রথম পাঠ") — Overhauled for v2.6.0.
+ * Interactive Bilingual Tutorial Controller for Dawah v2.7.0:
+ *  - Tutorial 1: Core Basics (`tutorial_0` / Scenario 0 — 6 Steps)
+ *      1. Camera Pan & Zoom
+ *      2. Service First: Clean Water & Road Access
+ *      3. Leased Corner Musalla (+ Empty Rent Lot & Neighborhood Walking Reach)
+ *      4. Waqf Commercial Sustainability
+ *      5. Popularity / Trust / Ikhlas & Inspecting Mosque Interior + Custom Name
+ *      6. Gentle Dawah & Game Speed Controls (1× / 2× / 4×)
+ *  - Tutorial 2: Stewardship & Growth (`tutorial_0_5` / Scenario 0.5 — 4 Steps)
+ *      1. Dual Economy: Waqf Treasury vs. Locked Amanah Pool
+ *      2. Masjid Staff & Monthly Hadiya (+ Leased Rent & 6-Day Grace Period)
+ *      3. Building Upgrades (100% Waqf, 50/50 Split, Community Sadaqah Drive + Donation Fatigue)
+ *      4. Planning Around Jumu'ah, Ramadan & Two-Level Eid
  *
- * Features:
- *  - Auto-closes Build tray & category pills back down to circular `🔨` upon confirming
- *    placement of a tutorial building or advancing to a non-build step.
- *  - Applies `.tutorial-highlight-pulse` (blinking yellow-gold border & glow with
- *    `border-radius: inherit`) directly to the active target UI button (`🔨`, category pill,
- *    building card, `✓` confirm button, or `2×` speed pill), cleaned up immediately on step change.
- *  - Per-frame & resize dynamic directional arrow tracking (`#tutorial-ui-arrow` via
- *    `getBoundingClientRect()` / `gridToScreen()`) without off-screen clipping, paired with
- *    smart opposite-side positioning of `#tutorial-callout`.
- *  - Smooth automatic camera framing onto each step's unobstructed roadside lot.
+ * PC & Mobile Tooltip Positioning Engine:
+ *  - Validates `getBoundingClientRect()` targets strictly (rejecting hidden, 0×0, `(0,0)` collapsed,
+ *    or offscreen rects) and falls back gracefully to a centered / bottom-center floating card
+ *    instead of pinning to the top ceiling.
+ *  - Auto-flips the prompt card *below* targets in the upper half of the viewport and *above*
+ *    targets in the lower half, strictly clamped within `16px` of all screen edges.
  *  - Strictly ZERO Tasweer.
  */
 
 import * as i18n from './i18n.js';
 import { gridToWorld } from './renderer.js';
 
-const TOTAL_STEPS = 6;
+const EDGE_MARGIN = 16;
 
 function rectsOverlapWithMargin(a, b, margin = 8) {
   return !(
@@ -29,6 +36,11 @@ function rectsOverlapWithMargin(a, b, margin = 8) {
   );
 }
 
+function clampEdge(val, minVal, maxVal) {
+  const hi = Math.max(minVal, maxVal);
+  return Math.max(minVal, Math.min(hi, val));
+}
+
 export class TutorialController {
   constructor({ renderer = null, onComplete = null, onSkip = null, onAutoCloseBuildMenu = null } = {}) {
     this.renderer = renderer;
@@ -37,17 +49,30 @@ export class TutorialController {
     this.onAutoCloseBuildMenu = onAutoCloseBuildMenu;
 
     this.active = false;
+    this.scenarioId = 'tutorial_0';
+    this.totalSteps = 6;
     this.collapsed = false;
-    this.step = 1; // 1..6
+    this.step = 1;
     this.hints = null;
+
+    // Tutorial 1 (`tutorial_0`) progress flags
     this.panned = false;
     this.zoomed = false;
     this.waterPlaced = false;
     this.waterDone = false;
     this.musallaPlaced = false;
     this.waqfPlaced = false;
+    this.mosqueInspected = false;
+    this.interiorViewed = false;
+    this.mosqueRenamed = false;
     this.dawahPlaced = false;
     this.dawahDone = false;
+
+    // Tutorial 2 (`tutorial_0_5`) progress flags
+    this.hadiyaReviewed = false;
+    this.upgradeStarted = false;
+    this.maktabPlaced = false;
+    this.maktabDone = false;
 
     this._lastScene = null;
     this._lastSelectedId = null;
@@ -61,10 +86,11 @@ export class TutorialController {
     this._camGoal = null;
     this._bound = false;
 
-    // Drag & smart positioning state
-    this._userPinnedPos = null; // { left, top } within #viewport-stage
+    // Drag & smart positioning state (strictly positioned ONCE per step/UI change & debounced resize — NEVER in RAF!)
+    this._userPinnedPos = null;
     this._lastPositionedStep = 0;
-    this._lastTargetSideKey = '';
+    this._lastPositionLayoutKey = '';
+    this._resizeDebounceTimer = null;
     this._dragging = false;
     this._dragPointerId = null;
     this._dragOffsetX = 0;
@@ -74,7 +100,14 @@ export class TutorialController {
     this._onSkipClick = () => this.skip();
     this._onCollapseClick = () => this.toggleCollapse();
     this._onWindowResize = () => {
-      if (this.active) this.updateFrame(typeof performance !== 'undefined' ? performance.now() : 0, true);
+      if (!this.active) return;
+      if (this._resizeDebounceTimer) clearTimeout(this._resizeDebounceTimer);
+      this._resizeDebounceTimer = setTimeout(() => {
+        this._resizeDebounceTimer = null;
+        if (this.active) {
+          this.positionCalloutOnce({ force: true });
+        }
+      }, 130);
     };
   }
 
@@ -110,10 +143,23 @@ export class TutorialController {
         const stage = document.getElementById('viewport-stage') || callout.parentElement;
         if (!stage) return;
         const sRect = stage.getBoundingClientRect();
-        const cW = callout.offsetWidth || 290;
-        const cH = callout.offsetHeight || 120;
-        const nextLeft = Math.max(6, Math.min(sRect.width - cW - 6, Math.round(clientX - sRect.left - this._dragOffsetX)));
-        const nextTop = Math.max(6, Math.min(sRect.height - cH - 6, Math.round(clientY - sRect.top - this._dragOffsetY)));
+        const cW = callout.offsetWidth || 295;
+        const cH = callout.offsetHeight || 126;
+        const isFixed = callout.classList.contains('is-over-modal');
+        const originX = isFixed ? 0 : sRect.left;
+        const originY = isFixed ? 0 : sRect.top;
+        const boundW = isFixed ? (window.innerWidth || sRect.width) : sRect.width;
+        const boundH = isFixed ? (window.innerHeight || sRect.height) : sRect.height;
+        const nextLeft = clampEdge(
+          Math.round(clientX - originX - this._dragOffsetX),
+          EDGE_MARGIN,
+          boundW - cW - EDGE_MARGIN
+        );
+        const nextTop = clampEdge(
+          Math.round(clientY - originY - this._dragOffsetY),
+          EDGE_MARGIN,
+          boundH - cH - EDGE_MARGIN
+        );
         this._applyCalloutCoords(callout, nextLeft, nextTop);
         this._userPinnedPos = { left: nextLeft, top: nextTop };
       };
@@ -188,7 +234,7 @@ export class TutorialController {
         btn.setAttribute('aria-expanded', this.collapsed ? 'false' : 'true');
       }
       if (callout && !callout.classList.contains('hidden')) {
-        this._positionCalloutAwayFromTargets(callout, { keepUserPinIfClear: true });
+        this.positionCalloutOnce({ force: true, keepUserPinIfClear: true });
       }
     }
   }
@@ -197,22 +243,34 @@ export class TutorialController {
     this._bindDom();
     if (uiCtx.renderer) this.renderer = uiCtx.renderer;
     this.active = Boolean(scenarioDef?.isTutorial);
+    this.scenarioId = scenarioDef?.id || 'tutorial_0';
+    this.totalSteps = this.scenarioId === 'tutorial_0_5' ? 4 : 6;
     this.collapsed = false;
     this.step = 1;
     this._userPinnedPos = null;
     this._lastPositionedStep = 0;
-    this._lastTargetSideKey = '';
+    this._lastPositionLayoutKey = '';
     this._framedStepKey = '';
     this._camGoal = null;
     this.hints = scenarioDef?.tutorialHints || null;
+
     this.panned = false;
     this.zoomed = false;
     this.waterPlaced = false;
     this.waterDone = false;
     this.musallaPlaced = false;
     this.waqfPlaced = false;
+    this.mosqueInspected = false;
+    this.interiorViewed = false;
+    this.mosqueRenamed = false;
     this.dawahPlaced = false;
     this.dawahDone = false;
+
+    this.hadiyaReviewed = false;
+    this.upgradeStarted = false;
+    this.maktabPlaced = false;
+    this.maktabDone = false;
+
     this._lastScene = scene || null;
     this._lastSelectedId = uiCtx.selectedCatalogId || null;
     this._lastActiveCat = uiCtx.activeCategory || 'masjids';
@@ -223,7 +281,8 @@ export class TutorialController {
     if (typeof document !== 'undefined') {
       const callout = document.getElementById('tutorial-callout');
       const btn = document.getElementById('btn-tutorial-collapse');
-      callout?.classList.remove('is-collapsed');
+      callout?.classList.remove('is-collapsed', 'is-over-modal');
+      document.getElementById('tutorial-ui-arrow')?.classList.remove('is-over-modal');
       btn?.setAttribute('aria-expanded', 'true');
     }
 
@@ -240,13 +299,20 @@ export class TutorialController {
     this.active = false;
     this._dragging = false;
     this._camGoal = null;
+    if (this._resizeDebounceTimer) {
+      clearTimeout(this._resizeDebounceTimer);
+      this._resizeDebounceTimer = null;
+    }
     this._clearSpotlights();
     this._hideUiArrow();
     if (scene) {
       scene.tutorialHighlight = null;
     }
     if (typeof document !== 'undefined') {
-      document.getElementById('tutorial-callout')?.classList.add('hidden');
+      const callout = document.getElementById('tutorial-callout');
+      callout?.classList.remove('is-over-modal');
+      callout?.classList.add('hidden');
+      document.getElementById('tutorial-ui-arrow')?.classList.remove('is-over-modal');
     }
   }
 
@@ -259,10 +325,15 @@ export class TutorialController {
   }
 
   /**
-   * Block map Tap-to-Inspect modal while the player is actively executing a guided tutorial placement step.
+   * Block map Tap-to-Inspect modal ONLY while actively executing a guided placement step.
+   * Keep Tap-to-Inspect ENABLED on mosque-inspection steps (`tutorial_0` Step 5, `tutorial_0_5` Steps 2 & 3)!
    */
   shouldBlockInspectTap() {
     if (!this.active) return false;
+    if (this.scenarioId === 'tutorial_0_5') {
+      if (this.step === 4 && !this.maktabPlaced) return true;
+      return false;
+    }
     if (this.step === 2 && !this.waterPlaced) return true;
     if (this.step === 3 && !this.musallaPlaced) return true;
     if (this.step === 4 && !this.waqfPlaced) return true;
@@ -270,11 +341,14 @@ export class TutorialController {
     return false;
   }
 
-  /**
-   * Return the clean roadside tutorial lot coordinate for `buildingId` on the active step (if any).
-   */
   getRecommendedPlacementForCatalog(buildingId) {
     if (!this.active || !this.hints) return null;
+    if (this.scenarioId === 'tutorial_0_5') {
+      if (this.step === 4 && buildingId === 'maktab' && this.hints.maktabTile) {
+        return this.hints.maktabTile;
+      }
+      return null;
+    }
     if (this.step === 2 && buildingId === 'water_station' && this.hints.waterTile) return this.hints.waterTile;
     if (this.step === 3 && buildingId === 'musalla' && this.hints.leaseTile) return this.hints.leaseTile;
     if (this.step === 4 && buildingId === 'waqf_shop' && this.hints.waqfTile) return this.hints.waqfTile;
@@ -283,6 +357,11 @@ export class TutorialController {
   }
 
   _isCurrentStepNonBuild() {
+    if (this.scenarioId === 'tutorial_0_5') {
+      if (this.step === 1 || this.step === 2 || this.step === 3) return true;
+      if (this.step === 4 && this.maktabPlaced) return true;
+      return false;
+    }
     if (this.step === 1 || this.step === 5) return true;
     if (this.step === 2 && this.waterPlaced) return true;
     if (this.step === 6 && this.dawahPlaced) return true;
@@ -299,19 +378,21 @@ export class TutorialController {
 
   skip() {
     const sc = this._lastScene;
+    const finishedId = this.scenarioId;
     this.stop(sc);
     if (typeof this.onSkip === 'function') {
-      this.onSkip();
+      this.onSkip(finishedId);
     }
   }
 
   nextStep() {
     if (!this.active) return;
-    if (this.step >= TOTAL_STEPS) {
+    if (this.step >= this.totalSteps) {
       const sc = this._lastScene;
+      const finishedId = this.scenarioId;
       this.stop(sc);
       if (typeof this.onComplete === 'function') {
-        this.onComplete();
+        this.onComplete(finishedId);
       }
       return;
     }
@@ -328,14 +409,14 @@ export class TutorialController {
 
   onCameraPan() {
     this._camGoal = null;
-    if (!this.active || this.step !== 1 || this.panned) return;
+    if (!this.active || this.scenarioId !== 'tutorial_0' || this.step !== 1 || this.panned) return;
     this.panned = true;
     this.refresh(this._lastScene);
   }
 
   onCameraZoom() {
     this._camGoal = null;
-    if (!this.active || this.step !== 1 || this.zoomed) return;
+    if (!this.active || this.scenarioId !== 'tutorial_0' || this.step !== 1 || this.zoomed) return;
     this.zoomed = true;
     this.refresh(this._lastScene);
   }
@@ -359,21 +440,74 @@ export class TutorialController {
     if (this.active) this.refresh(this._lastScene);
   }
 
+  onBuildingInspected(building) {
+    if (!this.active || !building) return;
+    const defId = building.defId || building.spriteKey;
+    if (defId === 'musalla' || defId === 'neighborhood_masjid' || defId === 'grand_masjid') {
+      this.mosqueInspected = true;
+      if (this.scenarioId === 'tutorial_0_5' && this.step === 2) {
+        this.hadiyaReviewed = true;
+      }
+      this.refresh(this._lastScene);
+    }
+  }
+
+  onInteriorToggled(expanded = false) {
+    if (!this.active) return;
+    if (expanded) {
+      this.interiorViewed = true;
+      this.refresh(this._lastScene);
+    }
+  }
+
+  onMasjidRenamed(newName = '') {
+    if (!this.active) return;
+    if (String(newName || '').trim().length > 0) {
+      this.mosqueRenamed = true;
+      this.refresh(this._lastScene);
+    }
+  }
+
+  onHadiyaTierChanged() {
+    if (!this.active) return;
+    this.hadiyaReviewed = true;
+    if (this.scenarioId === 'tutorial_0_5' && this.step === 2) {
+      this.step = 3;
+      this._userPinnedPos = null;
+    }
+    this.refresh(this._lastScene);
+  }
+
+  onUpgradeInitiated() {
+    if (!this.active) return;
+    this.upgradeStarted = true;
+    if (this.scenarioId === 'tutorial_0_5' && this.step === 3) {
+      this.step = 4;
+      this._userPinnedPos = null;
+    }
+    this.refresh(this._lastScene);
+  }
+
+  onBuildingInfoModalClosed() {
+    if (this.active) this.refresh(this._lastScene);
+  }
+
   onBuildingPlaced(building, scene) {
     if (!this.active || !building) return;
     this._lastScene = scene || this._lastScene;
     this._lastSelectedId = null;
     this._pendingValidForId = null;
-    // Always auto-close construction menu back to circular `🔨` upon confirming placement!
     this._autoCloseMenuIfNeeded();
     this.syncProgressFromScene(this._lastScene);
 
-    if (building.defId === 'musalla' && this.step === 3) {
-      this.step = 4;
-      this._userPinnedPos = null;
-    } else if (building.defId === 'waqf_shop' && this.step === 4) {
-      this.step = 5;
-      this._userPinnedPos = null;
+    if (this.scenarioId === 'tutorial_0') {
+      if (building.defId === 'musalla' && this.step === 3) {
+        this.step = 4;
+        this._userPinnedPos = null;
+      } else if (building.defId === 'waqf_shop' && this.step === 4) {
+        this.step = 5;
+        this._userPinnedPos = null;
+      }
     }
     this.refresh(this._lastScene);
   }
@@ -383,21 +517,41 @@ export class TutorialController {
     this._lastScene = scene || this._lastScene;
     const prevWaterDone = this.waterDone;
     const prevDawahDone = this.dawahDone;
+    const prevMaktabDone = this.maktabDone;
     this.syncProgressFromScene(this._lastScene);
 
-    if (!prevWaterDone && this.waterDone && this.step === 2) {
-      this.step = 3;
-      this._userPinnedPos = null;
-    }
-    if (!prevDawahDone && this.dawahDone && this.step === 6) {
-      const sc = this._lastScene;
-      this.stop(sc);
-      if (typeof this.onComplete === 'function') {
-        this.onComplete();
+    if (this.scenarioId === 'tutorial_0') {
+      if (!prevWaterDone && this.waterDone && this.step === 2) {
+        this.step = 3;
+        this._userPinnedPos = null;
       }
-      return;
+      if (!prevDawahDone && this.dawahDone && this.step === 6) {
+        const sc = this._lastScene;
+        const finishedId = this.scenarioId;
+        this.stop(sc);
+        if (typeof this.onComplete === 'function') {
+          this.onComplete(finishedId);
+        }
+        return;
+      }
+    } else if (this.scenarioId === 'tutorial_0_5') {
+      if (!prevMaktabDone && this.maktabDone && this.step === 4) {
+        const sc = this._lastScene;
+        const finishedId = this.scenarioId;
+        this.stop(sc);
+        if (typeof this.onComplete === 'function') {
+          this.onComplete(finishedId);
+        }
+        return;
+      }
     }
-    this.refresh(this._lastScene);
+    if (
+      prevWaterDone !== this.waterDone ||
+      prevDawahDone !== this.dawahDone ||
+      prevMaktabDone !== this.maktabDone
+    ) {
+      this.refresh(this._lastScene);
+    }
   }
 
   syncProgressFromScene(scene) {
@@ -409,12 +563,24 @@ export class TutorialController {
     this.waterPlaced = Boolean(w);
     this.waterDone = Boolean(w && !w.isConstructing && (w.constructionDaysLeft ?? 0) <= 0);
 
-    this.musallaPlaced = Boolean(has('musalla'));
+    const mus = has('musalla');
+    this.musallaPlaced = Boolean(mus);
+    if (mus && mus.customName) this.mosqueRenamed = true;
+
     this.waqfPlaced = Boolean(has('waqf_shop'));
 
     const d = has('dawah_stall');
     this.dawahPlaced = Boolean(d);
     this.dawahDone = Boolean(d && !d.isConstructing && (d.constructionDaysLeft ?? 0) <= 0);
+
+    const nm = has('neighborhood_masjid');
+    if (nm && ((nm.upgradesPurchased && nm.upgradesPurchased.length > 0) || nm.activeUpgradeDrive)) {
+      this.upgradeStarted = true;
+    }
+
+    const mk = has('maktab');
+    this.maktabPlaced = Boolean(mk);
+    this.maktabDone = Boolean(mk && !mk.isConstructing && (mk.constructionDaysLeft ?? 0) <= 0);
   }
 
   _clearSpotlights() {
@@ -427,11 +593,13 @@ export class TutorialController {
 
   _addSpotlight(selector, { primary = false } = {}) {
     if (typeof document === 'undefined') return;
+    const callout = typeof document !== 'undefined' ? document.getElementById('tutorial-callout') : null;
     const nodes = document.querySelectorAll(selector);
     for (const node of nodes) {
       node.classList.add('tutorial-spotlight', 'tutorial-highlight-pulse');
       this._spotlitEls.push(node);
-      if (primary && !this._primaryTargetEl) {
+      const isInsideCallout = Boolean(callout && (node === callout || callout.contains?.(node)));
+      if (primary && !isInsideCallout && !this._primaryTargetEl) {
         this._primaryTargetEl = node;
       }
       if (node.classList.contains('building-card') && typeof node.scrollIntoView === 'function') {
@@ -443,7 +611,12 @@ export class TutorialController {
       }
     }
     if (!this._primaryTargetEl && this._spotlitEls.length > 0) {
-      this._primaryTargetEl = this._spotlitEls[0];
+      const firstExternal = this._spotlitEls.find(
+        (n) => !(callout && (n === callout || callout.contains?.(n)))
+      );
+      if (firstExternal) {
+        this._primaryTargetEl = firstExternal;
+      }
     }
   }
 
@@ -455,24 +628,71 @@ export class TutorialController {
   _scheduleSmoothCameraFrame(stepKey, tile) {
     if (!tile || !this.renderer || this._framedStepKey === stepKey) return;
     this._framedStepKey = stepKey;
-    const world = gridToWorld(tile.gx + 0.5, tile.gy + 0.5, this.renderer.resolutionMode);
+    const sz = tile.size || 1;
+    const world = gridToWorld(tile.gx + sz * 0.5, tile.gy + sz * 0.5, this.renderer.resolutionMode);
     this._camGoal = {
       x: world.x,
       y: world.y + (this.renderer.tileMetrics?.halfH || 16),
     };
   }
 
+  _isBuildingInfoModalVisible() {
+    if (typeof document === 'undefined') return false;
+    const modal = document.getElementById('building-info-modal');
+    return Boolean(modal && !modal.classList.contains('hidden'));
+  }
+
+  /**
+   * Validate a DOM element's `getBoundingClientRect()` strictly:
+   * returns stage/viewport-local rect ONLY if visible, non-zero, not collapsed at `(0, 0)`,
+   * and onscreen inside `bounds`.
+   */
+  _measureValidElementRect(el, originX, originY, boundW, boundH) {
+    if (!el || typeof el.getBoundingClientRect !== 'function') return null;
+    if (el.closest?.('.hidden')) return null;
+    if (typeof window !== 'undefined' && typeof window.getComputedStyle === 'function') {
+      try {
+        const cs = window.getComputedStyle(el);
+        if (cs && (cs.display === 'none' || cs.visibility === 'hidden' || cs.opacity === '0')) {
+          return null;
+        }
+      } catch {
+        // Ignore computed-style errors in minimal DOM stubs
+      }
+    }
+    const r = el.getBoundingClientRect();
+    if (!r || !(r.width > 0) || !(r.height > 0)) return null;
+    if (r.left === 0 && r.top === 0 && r.width <= 1 && r.height <= 1) return null;
+
+    const left = r.left - originX;
+    const top = r.top - originY;
+    const right = r.right - originX;
+    const bottom = r.bottom - originY;
+
+    // Reject offscreen rects
+    if (right <= 4 || bottom <= 4 || left >= boundW - 4 || top >= boundH - 4) {
+      return null;
+    }
+    return {
+      left,
+      top,
+      right,
+      bottom,
+      cx: (left + right) / 2,
+      cy: (top + bottom) / 2,
+      isWorldTile: false,
+    };
+  }
+
   /**
    * Called every render frame while tutorial is active:
    *  1. Smoothly eases camera toward the active step's guided lot when queued.
-   *  2. Dynamically aims `#tutorial-ui-arrow` at the primary target button or world tile
-   *     via `getBoundingClientRect()` / `gridToScreen()` without clipping off-screen.
-   *  3. Keeps `#tutorial-callout` positioned on the opposite side of the screen.
+   *  2. Dynamically aims the non-interactive `#tutorial-ui-arrow` (`pointer-events: none`) via GPU `translate3d`.
+   *  3. NEVER repositions `#tutorial-callout` inside `requestAnimationFrame` (zero shaking / zero click-loss).
    */
   updateFrame(nowMs = 0, forceReposition = false) {
     if (!this.active || typeof document === 'undefined') return;
 
-    // 1. Smooth camera framing onto guided village lot
     if (this._camGoal && this.renderer?.camera) {
       const dx = this._camGoal.x - this.renderer.camera.x;
       const dy = this._camGoal.y - this.renderer.camera.y;
@@ -488,6 +708,10 @@ export class TutorialController {
       }
     }
 
+    if (forceReposition) {
+      this.positionCalloutOnce({ force: true, keepUserPinIfClear: true });
+    }
+
     const stage = document.getElementById('viewport-stage');
     const arrow = document.getElementById('tutorial-ui-arrow');
     const callout = document.getElementById('tutorial-callout');
@@ -496,50 +720,64 @@ export class TutorialController {
     const sRect = stage.getBoundingClientRect();
     if (sRect.width < 40 || sRect.height < 40) return;
 
-    // Determine primary target rect in stage-local coordinates
-    let targetRect = null;
-    const primaryEl = this._primaryTargetEl;
-    const hasVisiblePrimaryEl =
-      primaryEl &&
-      typeof primaryEl.getBoundingClientRect === 'function' &&
-      !primaryEl.closest?.('.hidden');
+    const overModal = this._isBuildingInfoModalVisible();
+    arrow?.classList.toggle('is-over-modal', overModal);
 
-    if (hasVisiblePrimaryEl) {
-      const r = primaryEl.getBoundingClientRect();
-      if (r.width > 0 && r.height > 0) {
+    const originX = overModal ? 0 : sRect.left;
+    const originY = overModal ? 0 : sRect.top;
+    const boundW = overModal ? (globalThis.window?.innerWidth || sRect.width) : sRect.width;
+    const boundH = overModal ? (globalThis.window?.innerHeight || sRect.height) : sRect.height;
+
+    const externalTargetEl =
+      this._primaryTargetEl &&
+      !(callout && (this._primaryTargetEl === callout || callout.contains?.(this._primaryTargetEl)))
+        ? this._primaryTargetEl
+        : null;
+
+    let targetRect = this._measureValidElementRect(
+      externalTargetEl,
+      originX,
+      originY,
+      boundW,
+      boundH
+    );
+
+    const th = this._lastScene?.tutorialHighlight;
+    if (
+      !targetRect &&
+      !overModal &&
+      th &&
+      this.renderer &&
+      typeof this.renderer.gridToScreen === 'function'
+    ) {
+      const sz = th.size || 1;
+      const pt = this.renderer.gridToScreen(th.gx + sz * 0.5, th.gy + sz * 0.5);
+      if (
+        pt &&
+        Number.isFinite(pt.x) &&
+        Number.isFinite(pt.y) &&
+        !(pt.x === 0 && pt.y === 0) &&
+        pt.x >= 8 &&
+        pt.x <= boundW - 8 &&
+        pt.y >= 8 &&
+        pt.y <= boundH - 8
+      ) {
         targetRect = {
-          left: r.left - sRect.left,
-          top: r.top - sRect.top,
-          right: r.right - sRect.left,
-          bottom: r.bottom - sRect.top,
-          cx: (r.left + r.right) / 2 - sRect.left,
-          cy: (r.top + r.bottom) / 2 - sRect.top,
-          isWorldTile: false,
+          left: pt.x - 22,
+          top: pt.y - 22,
+          right: pt.x + 22,
+          bottom: pt.y + 18,
+          cx: pt.x,
+          cy: pt.y,
+          isWorldTile: true,
         };
       }
     }
 
-    const th = this._lastScene?.tutorialHighlight;
-    if (!targetRect && th && this.renderer && typeof this.renderer.gridToScreen === 'function') {
-      const sz = th.size || 1;
-      const pt = this.renderer.gridToScreen(th.gx + sz * 0.5, th.gy + sz * 0.5);
-      targetRect = {
-        left: pt.x - 22,
-        top: pt.y - 22,
-        right: pt.x + 22,
-        bottom: pt.y + 18,
-        cx: pt.x,
-        cy: pt.y,
-        isWorldTile: true,
-      };
-    }
-
     if (th) {
-      // Suppress duplicate world-space arrow whenever screen-space arrow is tracking a UI button or the tile itself
-      th.hideWorldArrow = Boolean(arrow);
+      th.hideWorldArrow = Boolean(arrow && targetRect);
     }
 
-    // 2. Position & orient `#tutorial-ui-arrow` accurately toward target edge without off-screen clipping
     if (arrow) {
       if (!targetRect) {
         arrow.classList.add('hidden');
@@ -550,48 +788,92 @@ export class TutorialController {
         const halfA = arrowSz / 2;
         const gap = 8 + bounce;
 
-        // Default SVG points DOWN (0 deg). Choose side with ample room inside stage:
-        let side = 'above'; // arrow sits above target, pointing DOWN (0 deg)
-        if (targetRect.top < 46) {
-          side = 'below'; // arrow sits below target, pointing UP (180 deg)
-        } else if (targetRect.left > sRect.width - 44 && targetRect.top > sRect.height - 44) {
-          side = 'left'; // arrow sits left of target, pointing RIGHT (-90 deg)
+        let side = targetRect.cy < boundH * 0.5 ? 'below' : 'above';
+        if (side === 'below' && targetRect.bottom + arrowSz + 14 > boundH) {
+          side = 'above';
+        } else if (side === 'above' && targetRect.top - arrowSz - 14 < 0) {
+          side = 'below';
         }
 
         let ax = targetRect.cx - halfA;
-        let ay = targetRect.top - arrowSz - gap;
-        let rotDeg = 0;
+        let ay = side === 'below' ? targetRect.bottom + gap : targetRect.top - arrowSz - gap;
+        let rotDeg = side === 'below' ? 180 : 0;
 
-        if (side === 'below') {
-          ax = targetRect.cx - halfA;
-          ay = targetRect.bottom + gap;
-          rotDeg = 180;
-        } else if (side === 'left') {
+        if (targetRect.left > boundW - 52 && targetRect.top > boundH - 52) {
           ax = targetRect.left - arrowSz - gap;
           ay = targetRect.cy - halfA;
           rotDeg = -90;
         }
 
-        // Clamp inside viewport stage so arrow never clips off-screen
-        const clampedX = Math.max(4, Math.min(sRect.width - arrowSz - 4, Math.round(ax)));
-        const clampedY = Math.max(4, Math.min(sRect.height - arrowSz - 4, Math.round(ay)));
+        const clampedX = clampEdge(Math.round(ax), 6, boundW - arrowSz - 6);
+        const clampedY = clampEdge(Math.round(ay), 6, boundH - arrowSz - 6);
         arrow.style.transform = `translate3d(${clampedX}px, ${clampedY}px, 0) rotate(${rotDeg}deg)`;
-      }
-    }
-
-    // 3. Reposition callout onto opposite side whenever target quadrant changes or forced
-    if (callout && !callout.classList.contains('hidden') && !this._dragging) {
-      const sideKey = targetRect
-        ? `${this.step}:${targetRect.cx < sRect.width * 0.5 ? 'L' : 'R'}${targetRect.cy < sRect.height * 0.5 ? 'T' : 'B'}`
-        : `${this.step}:none`;
-      if (forceReposition || sideKey !== this._lastTargetSideKey) {
-        this._lastTargetSideKey = sideKey;
-        this._positionCalloutAwayFromTargets(callout, { keepUserPinIfClear: true, primaryTargetRect: targetRect });
       }
     }
   }
 
-  _positionCalloutAwayFromTargets(callout, { keepUserPinIfClear = true, primaryTargetRect = null } = {}) {
+  /**
+   * Position `#tutorial-callout` deterministically ONCE per step/UI change (or debounced resize).
+   *  - Never runs inside `requestAnimationFrame`.
+   *  - Never measures elements inside `#tutorial-callout` itself.
+   *  - Auto-flips below upper-half UI targets and above lower-half UI targets ONLY when clean room exists;
+   *    otherwise locks cleanly to a stable fixed bottom-center position (lifting above open bottom trays).
+   */
+  positionCalloutOnce({ force = false, keepUserPinIfClear = true } = {}) {
+    if (!this.active || typeof document === 'undefined' || this._dragging) return;
+    const callout = document.getElementById('tutorial-callout');
+    if (!callout || callout.classList.contains('hidden')) return;
+
+    const stage = document.getElementById('viewport-stage') || callout.parentElement;
+    if (!stage || typeof stage.getBoundingClientRect !== 'function') return;
+
+    const sRect = stage.getBoundingClientRect();
+    if (sRect.width < 40 || sRect.height < 40) return;
+
+    const overModal = this._isBuildingInfoModalVisible();
+    callout.classList.toggle('is-over-modal', overModal);
+
+    const originX = overModal ? 0 : sRect.left;
+    const originY = overModal ? 0 : sRect.top;
+    const boundW = overModal ? (globalThis.window?.innerWidth || sRect.width) : sRect.width;
+    const boundH = overModal ? (globalThis.window?.innerHeight || sRect.height) : sRect.height;
+
+    const externalTargetEl =
+      this._primaryTargetEl &&
+      !(this._primaryTargetEl === callout || callout.contains?.(this._primaryTargetEl))
+        ? this._primaryTargetEl
+        : null;
+    const targetKey = externalTargetEl
+      ? externalTargetEl.id || externalTargetEl.getAttribute?.('data-building-id') || externalTargetEl.getAttribute?.('data-cat') || externalTargetEl.className || 'el'
+      : 'none';
+    const confirmVisible = !document.getElementById('placement-confirm-bar')?.classList.contains('hidden');
+    const drawerVisible = !document.getElementById('dock-drawer')?.classList.contains('hidden');
+    const layoutKey = `${this.scenarioId}:${this.step}:${this.collapsed ? 'C' : 'O'}:${overModal ? 'M' : 'S'}:${confirmVisible ? 'P' : '-'}:${drawerVisible ? 'D' : '-'}:${targetKey}:${boundW}x${boundH}`;
+
+    if (!force && layoutKey === this._lastPositionLayoutKey) {
+      return;
+    }
+    this._lastPositionLayoutKey = layoutKey;
+
+    const primaryTargetRect = this._measureValidElementRect(
+      externalTargetEl,
+      originX,
+      originY,
+      boundW,
+      boundH
+    );
+
+    this._positionCalloutAwayFromTargets(callout, {
+      keepUserPinIfClear,
+      primaryTargetRect,
+      overModal,
+    });
+  }
+
+  _positionCalloutAwayFromTargets(
+    callout,
+    { keepUserPinIfClear = true, primaryTargetRect = null, overModal = false } = {}
+  ) {
     if (typeof document === 'undefined' || !callout || this._dragging) return;
     const stage = document.getElementById('viewport-stage') || callout.parentElement;
     if (!stage || typeof stage.getBoundingClientRect !== 'function') return;
@@ -599,127 +881,175 @@ export class TutorialController {
     const sRect = stage.getBoundingClientRect();
     if (sRect.width < 40 || sRect.height < 40) return;
 
-    const cW = Math.min(callout.offsetWidth || 295, sRect.width - 16);
-    const cH = Math.min(callout.offsetHeight || (this.collapsed ? 38 : 138), sRect.height - 16);
+    const originX = overModal ? 0 : sRect.left;
+    const originY = overModal ? 0 : sRect.top;
+    const boundW = overModal ? (globalThis.window?.innerWidth || sRect.width) : sRect.width;
+    const boundH = overModal ? (globalThis.window?.innerHeight || sRect.height) : sRect.height;
+
+    const cW = Math.min(callout.offsetWidth || 305, Math.max(200, boundW - EDGE_MARGIN * 2));
+    const cH = Math.min(
+      callout.offsetHeight || (this.collapsed ? 40 : 142),
+      Math.max(40, boundH - EDGE_MARGIN * 2)
+    );
+    const maxLeft = Math.max(EDGE_MARGIN, boundW - cW - EDGE_MARGIN);
+    const maxTop = Math.max(EDGE_MARGIN, boundH - cH - EDGE_MARGIN);
 
     const obstacles = [];
-    const pushViewportRect = (r, weight = 1) => {
-      if (!r || (r.width === 0 && r.height === 0)) return;
-      obstacles.push({
-        left: r.left - sRect.left,
-        top: r.top - sRect.top,
-        right: r.right - sRect.left,
-        bottom: r.bottom - sRect.top,
-        cx: (r.left + r.right) / 2 - sRect.left,
-        cy: (r.top + r.bottom) / 2 - sRect.top,
-        weight,
-      });
+    const pushObstacleEl = (el, weight = 1) => {
+      const r = this._measureValidElementRect(el, originX, originY, boundW, boundH);
+      if (r) obstacles.push({ ...r, weight });
     };
 
     for (const spotEl of this._spotlitEls) {
-      if (spotEl && typeof spotEl.getBoundingClientRect === 'function') {
-        pushViewportRect(spotEl.getBoundingClientRect(), 2.6);
+      if (spotEl === callout || callout.contains?.(spotEl)) continue;
+      pushObstacleEl(spotEl, 2.8);
+    }
+
+    if (!overModal) {
+      for (const cid of [
+        'hud-top-left',
+        'hud-top-right',
+        'hud-bottom-left',
+        'hud-bottom-right',
+        'dock-drawer',
+        'placement-confirm-bar',
+      ]) {
+        const node = document.getElementById(cid);
+        if (node && !node.classList.contains('hidden')) {
+          pushObstacleEl(node, cid === 'placement-confirm-bar' ? 2.2 : 1.35);
+        }
       }
     }
 
-    for (const cid of ['hud-top-left', 'hud-top-right', 'hud-bottom-left', 'hud-bottom-right', 'dock-drawer', 'placement-confirm-bar']) {
-      const node = document.getElementById(cid);
-      if (node && !node.classList.contains('hidden')) {
-        pushViewportRect(node.getBoundingClientRect(), cid === 'placement-confirm-bar' ? 2.0 : 1.35);
-      }
-    }
-
-    const th = this._lastScene?.tutorialHighlight;
-    if (th && this.renderer && typeof this.renderer.gridToScreen === 'function') {
-      const sz = th.size || 1;
-      const pt = this.renderer.gridToScreen(th.gx + sz * 0.5, th.gy + sz * 0.5);
+    if (primaryTargetRect) {
       obstacles.push({
-        left: pt.x - 52,
-        top: pt.y - 62,
-        right: pt.x + 52,
-        bottom: pt.y + 40,
-        cx: pt.x,
-        cy: pt.y,
-        weight: 2.4,
+        left: primaryTargetRect.left - 12,
+        top: primaryTargetRect.top - 12,
+        right: primaryTargetRect.right + 12,
+        bottom: primaryTargetRect.bottom + 12,
+        cx: primaryTargetRect.cx,
+        cy: primaryTargetRect.cy,
+        weight: 3.2,
       });
     }
 
-    const padX = 8;
-    const topSafe = 44;
-    const botSafe = 8;
-
     if (keepUserPinIfClear && this._userPinnedPos && this._lastPositionedStep === this.step) {
-      const clampedL = Math.max(padX, Math.min(sRect.width - cW - padX, this._userPinnedPos.left));
-      const clampedT = Math.max(6, Math.min(sRect.height - cH - 6, this._userPinnedPos.top));
+      const clampedL = clampEdge(this._userPinnedPos.left, EDGE_MARGIN, maxLeft);
+      const clampedT = clampEdge(this._userPinnedPos.top, EDGE_MARGIN, maxTop);
       const userBox = { left: clampedL, top: clampedT, right: clampedL + cW, bottom: clampedT + cH };
-      const hitsSpotlight = obstacles.some((ob) => ob.weight >= 1.8 && rectsOverlapWithMargin(userBox, ob, 6));
+      const hitsSpotlight = obstacles.some(
+        (ob) => ob.weight >= 2.0 && rectsOverlapWithMargin(userBox, ob, 6)
+      );
       if (!hitsSpotlight) {
         this._applyCalloutCoords(callout, clampedL, clampedT);
         return;
       }
     }
 
-    const tlRect = document.getElementById('hud-top-left')?.getBoundingClientRect();
-    const blRect = document.getElementById('hud-bottom-left')?.getBoundingClientRect();
-    const trRect = document.getElementById('hud-top-right')?.getBoundingClientRect();
-    const brRect = document.getElementById('hud-bottom-right')?.getBoundingClientRect();
+    const centerX = clampEdge(Math.round((boundW - cW) / 2), EDGE_MARGIN, maxLeft);
+    const bottomFloatY = clampEdge(Math.round(boundH - cH - 22), EDGE_MARGIN, maxTop);
+    const topSafeFloatY = clampEdge(Math.round(Math.max(EDGE_MARGIN, 46)), EDGE_MARGIN, maxTop);
 
-    const midLeftTop = tlRect ? Math.max(8, tlRect.bottom - sRect.top + 8) : topSafe;
-    const aboveBlTop = blRect ? Math.max(8, blRect.top - sRect.top - cH - 8) : Math.max(topSafe, sRect.height - cH - botSafe);
-    const midRightTop = trRect ? Math.max(8, trRect.bottom - sRect.top + 8) : topSafe;
-    const aboveBrTop = brRect ? Math.max(8, brRect.top - sRect.top - cH - 8) : Math.max(topSafe, sRect.height - cH - botSafe);
-    const centerX = Math.max(padX, Math.round((sRect.width - cW) / 2));
+    // Stable bottom-center anchor (lifting cleanly above bottom confirm bar / build drawer if open)
+    const resolveStableAnchor = () => {
+      let stableTop = bottomFloatY;
+      for (const bottomId of ['placement-confirm-bar', 'dock-drawer']) {
+        const bNode = !overModal ? document.getElementById(bottomId) : null;
+        if (bNode && !bNode.classList.contains('hidden')) {
+          const br = this._measureValidElementRect(bNode, originX, originY, boundW, boundH);
+          if (br) {
+            const lifted = br.top - cH - 12;
+            if (lifted >= EDGE_MARGIN) {
+              stableTop = Math.min(stableTop, Math.round(lifted));
+            } else {
+              stableTop = topSafeFloatY;
+            }
+          }
+        }
+      }
+      const stableBox = {
+        left: centerX,
+        top: clampEdge(stableTop, EDGE_MARGIN, maxTop),
+        right: centerX + cW,
+        bottom: clampEdge(stableTop, EDGE_MARGIN, maxTop) + cH,
+      };
+      const overlapsHeavy = obstacles.some(
+        (ob) => ob.weight >= 2.0 && rectsOverlapWithMargin(stableBox, ob, 8)
+      );
+      if (!overlapsHeavy) {
+        return { left: stableBox.left, top: stableBox.top };
+      }
+      return { left: centerX, top: topSafeFloatY };
+    };
 
-    const candidates = [
-      { name: 'top-center', left: centerX, top: 8 },
-      { name: 'above-bottom-left', left: padX, top: aboveBlTop },
-      { name: 'mid-left', left: padX, top: midLeftTop },
-      { name: 'bottom-center', left: centerX, top: Math.max(8, sRect.height - cH - botSafe) },
-      { name: 'above-bottom-right', left: Math.max(padX, sRect.width - cW - padX), top: aboveBrTop },
-      { name: 'mid-right', left: Math.max(padX, sRect.width - cW - padX), top: midRightTop },
+    // Fallback when target rect is null, (0, 0), zero-sized, hidden, or offscreen:
+    // lock to stable fixed bottom-center position (NEVER pinning to top ceiling unless bottom tray covers bottom-center).
+    if (!primaryTargetRect) {
+      const anchor = resolveStableAnchor();
+      this._lastPositionedStep = this.step;
+      this._applyCalloutCoords(callout, Math.round(anchor.left), Math.round(anchor.top));
+      return;
+    }
+
+    // Valid UI target exists:
+    // Upper-half target -> place BELOW target ONLY if clean room exists below;
+    // Lower-half target -> place ABOVE target ONLY if clean room exists above;
+    // If clean room does not exist without overlapping obstacles/edges, lock to stable bottom-center!
+    const targetInUpperHalf = primaryTargetRect.cy < boundH * 0.5;
+    const arrowClearance = 36;
+    const desiredTop = targetInUpperHalf
+      ? Math.round(primaryTargetRect.bottom + arrowClearance)
+      : Math.round(primaryTargetRect.top - cH - arrowClearance);
+    const hasCleanVerticalRoom = targetInUpperHalf
+      ? desiredTop + cH <= boundH - EDGE_MARGIN
+      : desiredTop >= EDGE_MARGIN;
+
+    if (!hasCleanVerticalRoom) {
+      const anchor = resolveStableAnchor();
+      this._lastPositionedStep = this.step;
+      this._applyCalloutCoords(callout, Math.round(anchor.left), Math.round(anchor.top));
+      return;
+    }
+
+    const clampedTop = clampEdge(desiredTop, EDGE_MARGIN, maxTop);
+    const targetAlignedLeft = clampEdge(
+      Math.round(primaryTargetRect.cx - cW * 0.5),
+      EDGE_MARGIN,
+      maxLeft
+    );
+
+    const horizCandidates = [
+      targetAlignedLeft,
+      centerX,
+      EDGE_MARGIN,
+      maxLeft,
     ];
 
-    let best = candidates[0];
+    let bestCandidate = null;
     let bestScore = -Infinity;
 
-    for (const cand of candidates) {
+    for (const candLeft of horizCandidates) {
+      const left = clampEdge(candLeft, EDGE_MARGIN, maxLeft);
       const box = {
-        left: cand.left,
-        top: cand.top,
-        right: cand.left + cW,
-        bottom: cand.top + cH,
+        left,
+        top: clampedTop,
+        right: left + cW,
+        bottom: clampedTop + cH,
       };
+      const collides = obstacles.some((ob) => rectsOverlapWithMargin(box, ob, 8));
+      if (collides) continue;
       const bcx = (box.left + box.right) / 2;
       const bcy = (box.top + box.bottom) / 2;
-
-      let score = 0;
-      for (const ob of obstacles) {
-        if (rectsOverlapWithMargin(box, ob, 10)) {
-          score -= 12000 * ob.weight;
-        }
-        const dist = Math.hypot(bcx - ob.cx, bcy - ob.cy);
-        score += dist * ob.weight;
-      }
-
-      // Opposite-side preference relative to active primary target
-      if (primaryTargetRect) {
-        const oppX = primaryTargetRect.cx < sRect.width * 0.5 ? bcx > sRect.width * 0.45 : bcx < sRect.width * 0.55;
-        const oppY = primaryTargetRect.cy < sRect.height * 0.5 ? bcy > sRect.height * 0.42 : bcy < sRect.height * 0.58;
-        if (oppX) score += 160;
-        if (oppY) score += 160;
-      } else {
-        if (cand.name === 'top-center') score += 45;
-        if (cand.name === 'above-bottom-left') score += 30;
-      }
-
+      const score = 1000 - Math.hypot(bcx - primaryTargetRect.cx, bcy - primaryTargetRect.cy) * 0.45;
       if (score > bestScore) {
         bestScore = score;
-        best = cand;
+        bestCandidate = { left, top: clampedTop };
       }
     }
 
+    const finalPos = bestCandidate || resolveStableAnchor();
     this._lastPositionedStep = this.step;
-    this._applyCalloutCoords(callout, Math.round(best.left), Math.round(best.top));
+    this._applyCalloutCoords(callout, Math.round(finalPos.left), Math.round(finalPos.top));
   }
 
   refresh(scene = this._lastScene, uiCtx = {}) {
@@ -731,7 +1061,6 @@ export class TutorialController {
     if (uiCtx.buildMenuOpen !== undefined) this._buildMenuOpen = Boolean(uiCtx.buildMenuOpen);
     if (uiCtx.buildTrayOpen !== undefined) this._buildTrayOpen = Boolean(uiCtx.buildTrayOpen);
 
-    // Auto-close construction menu whenever entering/sitting on a non-build step
     if (this._isCurrentStepNonBuild() && this._buildMenuOpen) {
       this._autoCloseMenuIfNeeded();
     }
@@ -759,18 +1088,19 @@ export class TutorialController {
     if (stepPill) {
       stepPill.textContent = i18n.t('tutorial.stepCounter', {
         step: this.step,
-        total: TOTAL_STEPS,
+        total: this.totalSteps,
       });
     }
 
     if (nextBtn) {
       nextBtn.textContent = i18n.t(
-        this.step === TOTAL_STEPS ? 'tutorial.finishBtn' : 'tutorial.nextBtn'
+        this.step === this.totalSteps ? 'tutorial.finishBtn' : 'tutorial.nextBtn'
       );
     }
 
     let statusText = '';
     const h = this.hints || {};
+    const modalOpen = this._isBuildingInfoModalVisible();
 
     const spotlightBuildTarget = (cat, buildingId) => {
       if (this._pendingValidForId === buildingId) {
@@ -781,7 +1111,6 @@ export class TutorialController {
         }
       }
       if (this._lastSelectedId === buildingId) {
-        // Ghost selected on map (waiting to move onto valid lot) -> point arrow at target map lot
         return;
       }
       if (!this._buildMenuOpen) {
@@ -793,6 +1122,22 @@ export class TutorialController {
       }
     };
 
+    if (this.scenarioId === 'tutorial_0_5') {
+      statusText = this._renderStewardshipTutorial(titleEl, bodyEl, h, modalOpen, spotlightBuildTarget);
+    } else {
+      statusText = this._renderCoreBasicsTutorial(titleEl, bodyEl, h, modalOpen, spotlightBuildTarget);
+    }
+
+    if (statusEl) {
+      statusEl.textContent = statusText;
+    }
+
+    this.positionCalloutOnce({ force: true, keepUserPinIfClear: true });
+    this.updateFrame(typeof performance !== 'undefined' ? performance.now() : 0, false);
+  }
+
+  _renderCoreBasicsTutorial(titleEl, bodyEl, h, modalOpen, spotlightBuildTarget) {
+    let statusText = '';
     switch (this.step) {
       case 1: {
         titleEl.textContent = i18n.t('tutorial.s1.title');
@@ -870,11 +1215,39 @@ export class TutorialController {
       case 5: {
         titleEl.textContent = i18n.t('tutorial.s5.title');
         bodyEl.textContent = i18n.t('tutorial.s5.body');
-        this._addSpotlight('#chip-trust');
-        this._addSpotlight('#chip-ikhlas');
-        this._addSpotlight('#btn-open-bank');
-        this._addSpotlight('#btn-tutorial-next', { primary: true });
-        statusText = i18n.t('tutorial.s5.status');
+        const placedMusalla = (this._lastScene?.structures || []).find(
+          (s) => s.isPlayer && s.defId === 'musalla'
+        );
+        if (modalOpen) {
+          if (!this.interiorViewed) {
+            this._addSpotlight('#btn-binfo-toggle-interior', { primary: true });
+            this._addSpotlight('#btn-binfo-suggest-name');
+            statusText = i18n.t('tutorial.s5.inspectOpenHint');
+          } else {
+            this._addSpotlight('#btn-binfo-suggest-name');
+            this._addSpotlight('#btn-tutorial-next', { primary: true });
+            statusText = i18n.t('tutorial.s5.done');
+          }
+        } else if (placedMusalla && !this.interiorViewed) {
+          this._scheduleSmoothCameraFrame('s5_musalla_inspect', placedMusalla);
+          if (this._lastScene) {
+            this._lastScene.tutorialHighlight = {
+              gx: placedMusalla.gx,
+              gy: placedMusalla.gy,
+              size: placedMusalla.size || 1,
+            };
+          }
+          this._addSpotlight('#chip-pop');
+          this._addSpotlight('#chip-trust');
+          this._addSpotlight('#chip-ikhlas');
+          statusText = i18n.t('tutorial.s5.status');
+        } else {
+          this._addSpotlight('#chip-pop');
+          this._addSpotlight('#chip-trust');
+          this._addSpotlight('#chip-ikhlas');
+          this._addSpotlight('#btn-tutorial-next', { primary: true });
+          statusText = i18n.t('tutorial.s5.done');
+        }
         break;
       }
       case 6: {
@@ -904,11 +1277,111 @@ export class TutorialController {
       default:
         break;
     }
+    return statusText;
+  }
 
-    if (statusEl) {
-      statusEl.textContent = statusText;
+  _renderStewardshipTutorial(titleEl, bodyEl, h, modalOpen, spotlightBuildTarget) {
+    let statusText = '';
+    const placedMasjid = (this._lastScene?.structures || []).find(
+      (s) => s.isPlayer && s.defId === 'neighborhood_masjid'
+    );
+    switch (this.step) {
+      case 1: {
+        titleEl.textContent = i18n.t('tutorial2.s1.title');
+        bodyEl.textContent = i18n.t('tutorial2.s1.body');
+        this._addSpotlight('#chip-funds');
+        this._addSpotlight('#chip-amanah', { primary: true });
+        this._addSpotlight('#btn-tutorial-next');
+        statusText = i18n.t('tutorial2.s1.status');
+        break;
+      }
+      case 2: {
+        titleEl.textContent = i18n.t('tutorial2.s2.title');
+        bodyEl.textContent = i18n.t('tutorial2.s2.body');
+        if (modalOpen) {
+          this._addSpotlight('.binfo-hadiya-tier-row .pixel-btn', { primary: true });
+          this._addSpotlight('#btn-tutorial-next');
+          statusText = i18n.t('tutorial2.s2.modalHint');
+        } else if (placedMasjid) {
+          this._scheduleSmoothCameraFrame('t2_s2_masjid', {
+            gx: placedMasjid.gx,
+            gy: placedMasjid.gy,
+            size: placedMasjid.size || 2,
+          });
+          if (this._lastScene) {
+            this._lastScene.tutorialHighlight = {
+              gx: placedMasjid.gx,
+              gy: placedMasjid.gy,
+              size: placedMasjid.size || 2,
+            };
+          }
+          statusText = i18n.t('tutorial2.s2.pendingTap');
+        }
+        break;
+      }
+      case 3: {
+        titleEl.textContent = i18n.t('tutorial2.s3.title');
+        bodyEl.textContent = i18n.t('tutorial2.s3.body');
+        if (modalOpen) {
+          const upPane = document.getElementById('binfo-upgrades-pane');
+          const showingUpgrades = Boolean(upPane && !upPane.classList.contains('hidden'));
+          if (!showingUpgrades) {
+            this._addSpotlight('#btn-binfo-tab-upgrades', { primary: true });
+            statusText = i18n.t('tutorial2.s3.openTabHint');
+          } else {
+            this._addSpotlight('#binfo-upgrades-list .upgrade-funding-actions .pixel-btn', {
+              primary: true,
+            });
+            statusText = i18n.t('tutorial2.s3.pickFundingHint');
+          }
+        } else if (placedMasjid) {
+          this._scheduleSmoothCameraFrame('t2_s3_masjid', {
+            gx: placedMasjid.gx,
+            gy: placedMasjid.gy,
+            size: placedMasjid.size || 2,
+          });
+          if (this._lastScene) {
+            this._lastScene.tutorialHighlight = {
+              gx: placedMasjid.gx,
+              gy: placedMasjid.gy,
+              size: placedMasjid.size || 2,
+            };
+          }
+          statusText = i18n.t('tutorial2.s3.tapMasjidHint');
+        }
+        break;
+      }
+      case 4: {
+        titleEl.textContent = i18n.t('tutorial2.s4.title');
+        if (modalOpen) {
+          bodyEl.textContent = i18n.t('tutorial2.s4.closeModalHint');
+          this._addSpotlight('#btn-binfo-close', { primary: true });
+          statusText = i18n.t('tutorial2.s4.closeModalHint');
+        } else if (!this.maktabPlaced) {
+          bodyEl.textContent = i18n.t('tutorial2.s4.bodyBuild');
+          if (h.maktabTile) {
+            this._scheduleSmoothCameraFrame('t2_s4_maktab', h.maktabTile);
+            if (this._lastScene) {
+              this._lastScene.tutorialHighlight = { ...h.maktabTile, size: 1 };
+            }
+          }
+          spotlightBuildTarget('charity', 'maktab');
+          statusText = i18n.t('tutorial2.s4.pendingBuild');
+        } else if (!this.maktabDone) {
+          bodyEl.textContent = i18n.t('tutorial2.s4.bodySpeed');
+          if ((this._lastScene?.simSpeed || 1) < 2) {
+            this._addSpotlight('.speed-btn[data-speed="2"]', { primary: true });
+          }
+          statusText = i18n.t('tutorial2.s4.pendingComplete');
+        } else {
+          bodyEl.textContent = i18n.t('tutorial2.s4.bodyDone');
+          statusText = i18n.t('tutorial2.s4.done');
+        }
+        break;
+      }
+      default:
+        break;
     }
-
-    this.updateFrame(typeof performance !== 'undefined' ? performance.now() : 0, true);
+    return statusText;
   }
 }

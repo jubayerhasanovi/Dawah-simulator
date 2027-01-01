@@ -732,6 +732,55 @@ function buildParcelPadTile(kind, metrics) {
   });
 }
 
+function buildEmptyRentLotTile(metrics) {
+  const { tileW, tileH, scale } = metrics;
+  const canvas = paintDiamond(tileW, tileH, (x, y) => {
+    const sx = Math.floor(x / scale);
+    const sy = Math.floor(y / scale);
+    const { u, v } = toIsoUV(x, y, tileW, tileH);
+    const checker = (sx + sy) % 2 === 0;
+    const r = hash2D(sx, sy, 747);
+
+    // Outer trimmed grass apron blending cleanly with roads & neighbors
+    if (u < 0.08 || u > 0.92 || v < 0.08 || v > 0.92) {
+      return checker ? '#6f854d' : '#657a45';
+    }
+    // Dressed stone/brick lot boundary curb with corner stones
+    const onCurb = u < 0.145 || u > 0.855 || v < 0.145 || v > 0.855;
+    if (onCurb) {
+      const isCorner = (u < 0.20 || u > 0.80) && (v < 0.20 || v > 0.80);
+      if (isCorner) return checker ? '#d8c9ab' : '#bca989';
+      return checker ? '#b8a88d' : '#96876f';
+    }
+    // Prepared compacted sandstone/earth pad inside the curb
+    if ((Math.floor(u * 6) + Math.floor(v * 6)) % 2 === 0 && r > 0.72) {
+      return '#c4b393';
+    }
+    if (r < 0.16) return '#a79678';
+    return checker ? '#b7a688' : '#afa082';
+  });
+
+  // Subtle wooden/stone lot marker post on the front-left corner (strictly geometric, zero tasweer)
+  const ctx = canvas.getContext('2d');
+  ctx.imageSmoothingEnabled = false;
+  const mx = Math.round((0.26 - 0.68) * (tileW / 2) + tileW / 2);
+  const my = Math.round((0.26 + 0.68) * (tileH / 2));
+  // Stone plinth shadow + base
+  ctx.fillStyle = 'rgba(20, 24, 22, 0.35)';
+  ctx.fillRect(mx - scale, my, 4 * scale, scale);
+  ctx.fillStyle = '#8e8372';
+  ctx.fillRect(mx - scale, my - scale, 3 * scale, 2 * scale);
+  // Wooden stake + small cream/emerald notice plaque
+  ctx.fillStyle = '#6b492b';
+  ctx.fillRect(mx, my - 6 * scale, scale, 5 * scale);
+  ctx.fillStyle = '#ebdcb9';
+  ctx.fillRect(mx - 2 * scale, my - 6 * scale, 4 * scale, 3 * scale);
+  ctx.fillStyle = '#1d6b4f';
+  ctx.fillRect(mx - scale, my - 5 * scale, 2 * scale, scale);
+
+  return canvas;
+}
+
 function buildOverlayTile(fillColor, borderColor, dashed, metrics) {
   const { tileW, tileH, scale } = metrics;
   return paintDiamond(tileW, tileH, (x, y, span) => {
@@ -774,6 +823,7 @@ export function generateProceduralTiles(mode = activeTileMode) {
   cache.set('park_grass_apron', buildParkGrassApron(metrics));
   cache.set('parcel_pad_urban', buildParcelPadTile('urban', metrics));
   cache.set('parcel_pad_residential', buildParcelPadTile('residential', metrics));
+  cache.set('empty_rent_lot', buildEmptyRentLotTile(metrics));
   cache.set('horizon_rim_day', buildHorizonRimTile(false, metrics));
   cache.set('horizon_rim_night', buildHorizonRimTile(true, metrics));
 
@@ -808,6 +858,7 @@ export function generateProceduralTiles(mode = activeTileMode) {
   cache.set('overlay_hover', buildOverlayTile('rgba(248, 242, 226, 0.14)', '#f8f2e2', false, metrics));
   cache.set('overlay_selected', buildOverlayTile('rgba(244, 197, 83, 0.18)', '#ffd86b', false, metrics));
   cache.set('overlay_coverage', buildOverlayTile('rgba(56, 214, 122, 0.16)', 'rgba(77, 240, 146, 0.72)', false, metrics));
+  cache.set('overlay_walking_reach', buildOverlayTile('rgba(64, 218, 168, 0.11)', 'rgba(116, 242, 198, 0.58)', true, metrics));
   cache.set('overlay_noise', buildOverlayTile('rgba(235, 134, 52, 0.18)', 'rgba(255, 159, 67, 0.85)', false, metrics));
 
   generatedFlags[norm] = true;

@@ -14,6 +14,39 @@ export const RESOLUTION_MODES = Object.freeze({
 });
 export const DEFAULT_RESOLUTION_MODE = RESOLUTION_MODES.HD;
 
+// Budget Android & All-Phone Graphics Quality tiers (DPR cap + pooled particle budget)
+export const GRAPHICS_QUALITY_MODES = Object.freeze({
+  LOW: 'low',
+  BALANCED: 'balanced',
+  HIGH: 'high',
+});
+
+export function normalizeGraphicsQuality(mode) {
+  if (mode === GRAPHICS_QUALITY_MODES.LOW) return GRAPHICS_QUALITY_MODES.LOW;
+  if (mode === GRAPHICS_QUALITY_MODES.BALANCED) return GRAPHICS_QUALITY_MODES.BALANCED;
+  if (mode === GRAPHICS_QUALITY_MODES.HIGH) return GRAPHICS_QUALITY_MODES.HIGH;
+  return null;
+}
+
+export function detectDefaultGraphicsQuality(nav = globalThis.navigator) {
+  try {
+    if (!nav) return GRAPHICS_QUALITY_MODES.HIGH;
+    const cores = Number(nav.hardwareConcurrency) || 0;
+    const mem = Number(nav.deviceMemory) || 0;
+    const ua = String(nav.userAgent || '');
+    const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(ua);
+    if ((mem > 0 && mem <= 3) || (isMobile && cores > 0 && cores <= 4)) {
+      return GRAPHICS_QUALITY_MODES.LOW;
+    }
+    if (isMobile || (cores > 0 && cores <= 4) || (mem > 0 && mem <= 4)) {
+      return GRAPHICS_QUALITY_MODES.BALANCED;
+    }
+  } catch {
+    // Fallback safely
+  }
+  return GRAPHICS_QUALITY_MODES.HIGH;
+}
+
 export const RESOLUTION_SPECS = Object.freeze({
   hd: Object.freeze({
     dir: 'sprites_hd',
@@ -78,6 +111,11 @@ export const MONTHS_PER_YEAR = 12;
 export const DAYS_PER_MONTH = 7;
 export const JUMUAH_DAY = 7;
 export const RAMADAN_MONTH = 9;
+export const SHAWWAL_MONTH = 10;
+export const DHUL_HIJJAH_MONTH = 12;
+export const EID_AL_FITR_DAY = 1; // 1st Shawwal
+export const EID_AL_ADHA_DAY = 3; // 10th Dhul-Hijjah mapped onto 7-day Hijri month
+export const MAHALLA_EID_MUSLIM_PCT_THRESHOLD = 80;
 
 export const MONTH_KEYS = Object.freeze([
   'muharram',
@@ -294,7 +332,13 @@ export function isNatureLandscapeEntity(target) {
 export function isRawNaturalTerrainTile(tile) {
   if (!tile) return false;
   if (tile.isBridge) return false;
-  if (tile.slotType === 'vacant_lot' || tile.slotType === 'city_dev_lot') return false;
+  if (
+    tile.slotType === 'vacant_lot' ||
+    tile.slotType === 'city_dev_lot' ||
+    tile.slotType === 'empty_rent_lot'
+  ) {
+    return false;
+  }
   if (tile.occupiedBy && !isNatureLandscapeEntity(tile.occupiedBy)) return false;
   return RAW_NATURAL_TERRAIN_SET.has(tile.terrain);
 }
@@ -413,11 +457,68 @@ export const PRAYER_SPACE_IDS = Object.freeze([
   'grand_masjid',
 ]);
 
-const PRAYER_SPACE_ID_SET = new Set(PRAYER_SPACE_IDS);
+export const PRAYER_SPACE_ALIAS_TO_CANONICAL = Object.freeze({
+  musalla: 'musalla',
+  corner_musalla: 'musalla',
+  cornerMusalla: 'musalla',
+  small_musalla: 'musalla',
+  neighborhood_masjid: 'neighborhood_masjid',
+  neighborhoodMasjid: 'neighborhood_masjid',
+  local_masjid: 'neighborhood_masjid',
+  localMasjid: 'neighborhood_masjid',
+  masjid: 'neighborhood_masjid',
+  community_masjid: 'neighborhood_masjid',
+  grand_masjid: 'grand_masjid',
+  grand_jame_masjid: 'grand_masjid',
+  grandJameMasjid: 'grand_masjid',
+  grandMasjid: 'grand_masjid',
+  jame_masjid: 'grand_masjid',
+  jameMasjid: 'grand_masjid',
+});
+
+export function normalizePrayerSpaceId(defId) {
+  const key = String(defId || '').trim();
+  return PRAYER_SPACE_ALIAS_TO_CANONICAL[key] || null;
+}
 
 export function isPrayerSpaceId(defId) {
-  return PRAYER_SPACE_ID_SET.has(String(defId || ''));
+  return normalizePrayerSpaceId(defId) !== null;
 }
+
+export const PERMANENT_WAQF_MASJID_IDS = Object.freeze([
+  'neighborhood_masjid',
+  'grand_masjid',
+]);
+
+export function isPermanentWaqfMasjidId(defId) {
+  const canonical = normalizePrayerSpaceId(defId);
+  return canonical === 'neighborhood_masjid' || canonical === 'grand_masjid';
+}
+
+export function isLeasedPrayerSpaceId(defId) {
+  return normalizePrayerSpaceId(defId) === 'musalla';
+}
+
+export const MONTHLY_RENT_BY_ID = Object.freeze({
+  musalla: 90,
+  neighborhood_masjid: 0,
+  grand_masjid: 0,
+});
+
+export const OFF_ROAD_TRAFFIC_MULT = 0.75;
+export const OFF_ROAD_STORM_MULT = 0.65;
+
+export const RESIDENTIAL_SPRITE_KEYS = Object.freeze([
+  'city_apartment',
+  'bd_tin_shed_house',
+  'city_house_suburban',
+  'city_dhaka_flat',
+  'city_old_town_bari',
+  'city_tenement_row',
+  'city_duplex_villa',
+  'city_student_mess',
+  'waqf_apartment',
+]);
 
 export function computeDeterministicInteriorVariant(gx = 0, gy = 0) {
   const x = Math.trunc(Number(gx) || 0);
@@ -528,7 +629,8 @@ export const MASJID_INTERIORS_BY_BUILDING_ID = Object.freeze({
 });
 
 export function getMasjidInteriorSpec(defId, variantIndex = 0) {
-  const entry = MASJID_INTERIORS_BY_BUILDING_ID[defId];
+  const canonicalId = normalizePrayerSpaceId(defId);
+  const entry = canonicalId ? MASJID_INTERIORS_BY_BUILDING_ID[canonicalId] : null;
   if (!entry) return null;
   const idx = ((Math.trunc(Number(variantIndex) || 0) % 3) + 3) % 3;
   return entry.variants[idx] || entry.variants[0];

@@ -23,17 +23,27 @@ import {
   HADIYA_TIERS,
   HARD_MODE_UPKEEP_MULT,
   IKHLAS_DISCOUNT_THRESHOLD,
+  isLeasedPrayerSpaceId,
   isPrayerSpaceId,
   JUMUAH_SADAQAH_MULT_BY_ID,
+  MAHALLA_EID_MUSLIM_PCT_THRESHOLD,
   MONTHLY_HADIYA_BASE_BY_ID,
+  MONTHLY_RENT_BY_ID,
+  normalizePrayerSpaceId,
+  OFF_ROAD_STORM_MULT,
+  OFF_ROAD_TRAFFIC_MULT,
   RAMADAN_SADAQAH_MULT,
+  RESIDENTIAL_SPRITE_KEYS,
 } from './config.js';
-import { isJumuah, isRamadan } from './calendar.js';
+import { getEidType, isEid, isJumuah, isRamadan } from './calendar.js';
 import {
   advanceBuildingTimers,
   getBuildingDef,
   getEffectiveNoiseRadius,
+  hasSoftRoadAccess,
 } from './placement.js';
+
+const RESIDENTIAL_SPRITE_SET = new Set(RESIDENTIAL_SPRITE_KEYS);
 
 export const SEASONAL_EVENT_TYPES = Object.freeze({
   MONSOON_WINTER: 'monsoon_winter',
@@ -208,12 +218,13 @@ export function normalizeDifficultyMode(raw) {
 
 export function computeMasjidMonthlyHadiya(building, def, simState) {
   const resolvedDef = def || (building ? getBuildingDef(building.defId || building.spriteKey) : null);
-  if (!resolvedDef || !isPrayerSpaceId(resolvedDef.id)) return 0;
+  const canonicalId = normalizePrayerSpaceId(resolvedDef?.id || building?.defId || building?.spriteKey);
+  if (!canonicalId) return 0;
   if (building) {
     const daysLeft = building.constructionDaysLeft ?? building.constructionDaysRemaining ?? 0;
     if (building.isConstructing || daysLeft > 0 || building.isPaused) return 0;
   }
-  const base = MONTHLY_HADIYA_BASE_BY_ID[resolvedDef.id] || 0;
+  const base = MONTHLY_HADIYA_BASE_BY_ID[canonicalId] || 0;
   const tierMult =
     building?.hadiyaTier === HADIYA_TIERS.GENEROUS ? GENEROUS_HADIYA_COST_MULT : 1.0;
   const hardMult =
@@ -221,26 +232,106 @@ export function computeMasjidMonthlyHadiya(building, def, simState) {
   return Math.round(base * tierMult * hardMult);
 }
 
+export function computeMasjidMonthlyRent(building, def, simState) {
+  const resolvedDef = def || (building ? getBuildingDef(building.defId || building.spriteKey) : null);
+  const canonicalId = normalizePrayerSpaceId(resolvedDef?.id || building?.defId || building?.spriteKey);
+  if (!canonicalId || !isLeasedPrayerSpaceId(canonicalId)) return 0;
+  if (building) {
+    const daysLeft = building.constructionDaysLeft ?? building.constructionDaysRemaining ?? 0;
+    if (building.isConstructing || daysLeft > 0 || building.isPaused) return 0;
+  }
+  const baseRent = Number(resolvedDef?.monthlyRent ?? MONTHLY_RENT_BY_ID[canonicalId] ?? 0) || 0;
+  if (baseRent <= 0) return 0;
+  const hardMult =
+    simState?.difficulty === DIFFICULTY_MODES.HARD ? HARD_MODE_UPKEEP_MULT : 1.0;
+  return Math.round(baseRent * hardMult);
+}
+
+export function computeMahallaMuslimPercent(simState) {
+  if (!simState) return 0;
+  const totalMuslims = Math.max(0, (Number(simState.oldMuslims) || 0) + (Number(simState.newMuslims) || 0));
+  const mahallaPop = Math.max(
+    totalMuslims,
+    Math.max(20, Math.round((Number(simState.targetOldMuslimBenchmark) || 140) * 1.15))
+  );
+  return Math.round(clamp((totalMuslims / mahallaPop) * 100, 0, 100) * 10) / 10;
+}
+
+export function computeWalkingReachMetrics(scene, building, coverageRadius, clockState) {
+  const radius = Math.max(1, Number(coverageRadius) || 3);
+  if (!scene || !Array.isArray(scene.structures) || !building) {
+    return { nearbyHomes: 0, fartherHomes: 0, dailyPrayerTurnoutMult: 1.0 };
+  }
+  let nearbyHomes = 0;
+  let fartherHomes = 0;
+  for (const s of scene.structures) {
+    if (!RESIDENTIAL_SPRITE_SET.has(s.spriteKey)) continue;
+    if (s.isConstructing || s.isPaused) continue;
+    const weight = (s.size || 1) >= 2 ? 2 : 1;
+    const dist = footprintDistance(building, s);
+    if (dist <= radius) {
+      nearbyHomes += weight;
+    } else {
+      fartherHomes += weight;
+    }
+  }
+  const fullCongregationDay = isJumuah(clockState) || isEid(clockState);
+  if (nearbyHomes + fartherHomes === 0) {
+    return {
+      nearbyHomes: 0,
+      fartherHomes: 0,
+      dailyPrayerTurnoutMult: fullCongregationDay ? 1.12 : 1.0,
+    };
+  }
+  // Homes inside Walking Reach attend the 5 daily prayers more frequently (1.0w);
+  // farther homes still contribute a steady baseline attendance/Sadaqah trickle (0.35w) and full Friday Jumu'ah turnout (1.0w).
+  if (fullCongregationDay) {
+    return {
+      nearbyHomes,
+      fartherHomes,
+      dailyPrayerTurnoutMult: clamp(1.04 + Math.min(0.14, (nearbyHomes + fartherHomes) * 0.006), 1.04, 1.18),
+    };
+  }
+  const reachShare = nearbyHomes / Math.max(1, nearbyHomes + fartherHomes * 0.45);
+  const dailyPrayerTurnoutMult = clamp(0.90 + reachShare * 0.24, 0.90, 1.16);
+  return { nearbyHomes, fartherHomes, dailyPrayerTurnoutMult };
+}
+
 export function computePrayerSpaceDailySadaqah(building, def, eff, scene, simState, clockState) {
   if (!building || !def || !isPrayerSpaceId(def.id)) return 0;
   if (!eff || !eff.operational) return 0;
 
-  const tierBase = DAILY_SADAQAH_BASE_BY_ID[def.id] || 0;
+  const canonicalId = normalizePrayerSpaceId(def.id) || def.id;
+  const tierBase = DAILY_SADAQAH_BASE_BY_ID[canonicalId] || 0;
   const district = scene?.tiles?.[building.gy]?.[building.gx]?.district || 'commercial_hub';
   const localTrust = simState?.districtTrust?.[district] ?? simState?.cityTrust ?? 28;
   const trustMult = 0.55 + (clamp(localTrust, 0, 100) / 100) * 0.95;
   const ikhlasMult = computeIkhlasMultiplier(simState?.ikhlas ?? 75);
   const upgradeMult = eff.sadaqahMult || 1.0;
+  const accessMult = eff.footTrafficMult ?? 1.0;
+  const reachMetrics = computeWalkingReachMetrics(scene, building, eff.coverageRadius || def.coverageRadius, clockState);
 
   const dayNum = Math.floor(clockState?.totalDaysElapsed || 0) + 1;
   const seed = Math.sin(dayNum * 12.9898 + (building.gx || 0) * 78.233 + (building.gy || 0) * 37.719) * 43758.5453;
   const frac = seed - Math.floor(seed);
   const dailyRipple = 0.90 + frac * 0.20;
 
-  const jumuahMult = isJumuah(clockState) ? (JUMUAH_SADAQAH_MULT_BY_ID[def.id] || 2.2) : 1.0;
+  const jumuahMult = isJumuah(clockState) ? (JUMUAH_SADAQAH_MULT_BY_ID[canonicalId] || 2.2) : 1.0;
   const ramadanMult = isRamadan(clockState) ? RAMADAN_SADAQAH_MULT : 1.0;
+  const eidMult = (isEid(clockState) || simState?.activeEidCelebration) ? 1.65 : 1.0;
 
-  return round2(tierBase * trustMult * ikhlasMult * upgradeMult * dailyRipple * jumuahMult * ramadanMult);
+  return round2(
+    tierBase *
+      trustMult *
+      ikhlasMult *
+      upgradeMult *
+      accessMult *
+      reachMetrics.dailyPrayerTurnoutMult *
+      dailyRipple *
+      jumuahMult *
+      ramadanMult *
+      eidMult
+  );
 }
 
 export function settlePendingHadiyaArrears(scene, simState) {
@@ -287,10 +378,20 @@ export function settlePendingHadiyaArrears(scene, simState) {
 
 export function processMonthlyHadiyaPayday(scene, simState) {
   if (!scene || !simState) {
-    return { totalDue: 0, paidFromAmanah: 0, paidFromWaqf: 0, arrearsMosques: [], settledMosques: [] };
+    return {
+      totalDue: 0,
+      totalHadiyaDue: 0,
+      totalRentDue: 0,
+      paidFromAmanah: 0,
+      paidFromWaqf: 0,
+      arrearsMosques: [],
+      settledMosques: [],
+    };
   }
   const preSettle = settlePendingHadiyaArrears(scene, simState);
   let totalDue = 0;
+  let totalHadiyaDue = 0;
+  let totalRentDue = 0;
   let paidFromAmanah = 0;
   let paidFromWaqf = 0;
   const arrearsMosques = [];
@@ -300,10 +401,14 @@ export function processMonthlyHadiyaPayday(scene, simState) {
     const def = getBuildingDef(b.defId || b.spriteKey);
     if (!def || !isPrayerSpaceId(def.id)) continue;
     const stipend = computeMasjidMonthlyHadiya(b, def, simState);
-    if (stipend <= 0) continue;
+    const monthlyRent = computeMasjidMonthlyRent(b, def, simState);
+    const monthlyObligation = round2(stipend + monthlyRent);
+    if (monthlyObligation <= 0) continue;
 
-    totalDue = round2(totalDue + stipend);
-    const res = spendFromLedger(simState, stipend, LEDGER_PURPOSES.MASJID_HADIYA, {
+    totalHadiyaDue = round2(totalHadiyaDue + stipend);
+    totalRentDue = round2(totalRentDue + monthlyRent);
+    totalDue = round2(totalDue + monthlyObligation);
+    const res = spendFromLedger(simState, monthlyObligation, LEDGER_PURPOSES.MASJID_HADIYA, {
       preferAmanah: true,
       allowAmanah: true,
       allowWaqf: true,
@@ -324,12 +429,15 @@ export function processMonthlyHadiyaPayday(scene, simState) {
         shortfall: res.shortfall,
         arrearsTotal: b.hadiyaArrears,
         unpaidDays: b.unpaidHadiyaDays,
+        includedRent: monthlyRent,
       });
     }
   }
 
   return {
     totalDue,
+    totalHadiyaDue,
+    totalRentDue,
     paidFromAmanah,
     paidFromWaqf,
     arrearsMosques,
@@ -444,6 +552,7 @@ export function createSimulationState(options = {}) {
     completedEventsByType: options.completedEventsByType ? { ...options.completedEventsByType } : {},
     scenarioRules: options.scenarioRules ? { ...options.scenarioRules } : {},
     activeSeasonalEvent: options.activeSeasonalEvent ?? null,
+    activeEidCelebration: options.activeEidCelebration ? { ...options.activeEidCelebration } : null,
     seasonalCooldownDays: options.seasonalCooldownDays ?? 3.5,
     seasonalSeq: options.seasonalSeq ?? 0,
     advisorQueue: [],
@@ -460,7 +569,9 @@ export function createSimulationState(options = {}) {
       dailyNetWaqf: 0,
       dailyNetAmanah: 0,
       monthlyHadiyaTotal: 0,
+      monthlyRentTotal: 0,
       pendingHadiyaArrearsTotal: 0,
+      mahallaMuslimPercent: 30,
       dailyPopularity: 0,
       dailyTrustDelta: 0,
       dailyIkhlasDelta: 0,
@@ -585,12 +696,21 @@ export function computeEffectiveBuildingMetrics(building, def, scene, context) {
     if (m.stormHeatMitigation) stormHeatMitigation = true;
   }
 
+  const roadAccess = scene ? hasSoftRoadAccess(scene, building.gx, building.gy, building.size || def.size || 1) : true;
+  const isStormActive = context?.weatherType === SEASONAL_EVENT_TYPES.MONSOON_WINTER;
+  const footTrafficMult = roadAccess
+    ? 1.0
+    : (isStormActive ? OFF_ROAD_STORM_MULT : OFF_ROAD_TRAFFIC_MULT);
+
   upkeep *= upkeepMult;
-  waqfIncome *= waqfIncomeMult;
+  waqfIncome *= waqfIncomeMult * footTrafficMult;
+  popularityPerDay *= footTrafficMult;
 
   if (building.isConstructing || (building.constructionDaysLeft ?? building.constructionDaysRemaining ?? 0) > 0) {
     return {
       operational: false,
+      hasRoadAccess: roadAccess,
+      footTrafficMult,
       upkeep: 0,
       waqfIncome: 0,
       popularityPerDay: 0,
@@ -612,6 +732,8 @@ export function computeEffectiveBuildingMetrics(building, def, scene, context) {
   if (building.isPaused) {
     return {
       operational: false,
+      hasRoadAccess: roadAccess,
+      footTrafficMult,
       upkeep: upkeep * 0.5,
       waqfIncome: 0,
       popularityPerDay: 0,
@@ -656,6 +778,8 @@ export function computeEffectiveBuildingMetrics(building, def, scene, context) {
 
   return {
     operational: true,
+    hasRoadAccess: roadAccess,
+    footTrafficMult,
     upkeep,
     waqfIncome,
     popularityPerDay,
@@ -768,6 +892,7 @@ export function computeDailyRates(scene, simState, clockState) {
   let dailyKhidmahUpkeep = 0;
   let dailySadaqah = 0;
   let monthlyHadiyaTotal = 0;
+  let monthlyRentTotal = 0;
   let pendingHadiyaArrearsTotal = 0;
   let maxUnpaidHadiyaDays = 0;
   let dailyPopularity = 0;
@@ -808,6 +933,7 @@ export function computeDailyRates(scene, simState, clockState) {
       printRoomUpkeepReduction,
       printRoomDawahBonus,
       activeBakeries,
+      weatherType,
     });
 
     let bUpkeep = eff.upkeep;
@@ -865,6 +991,7 @@ export function computeDailyRates(scene, simState, clockState) {
     if (isPrayerSpaceId(def.id)) {
       activeMasjidCount += 1;
       monthlyHadiyaTotal += computeMasjidMonthlyHadiya(b, def, simState);
+      monthlyRentTotal += computeMasjidMonthlyRent(b, def, simState);
       dailySadaqah = round2(
         dailySadaqah + computePrayerSpaceDailySadaqah(b, def, eff, scene, simState, clockState)
       );
@@ -1010,7 +1137,11 @@ export function computeDailyRates(scene, simState, clockState) {
       def.id === 'iftar_pavilion' ||
       def.id === 'workshop_hall'
     ) {
-      rawOldMuslimGrowth += (eff.oldMuslimCapacity / 28) * oldMult;
+      const reachMult = isPrayerSpaceId(def.id)
+        ? computeWalkingReachMetrics(scene, b, eff.coverageRadius || def.coverageRadius, clockState)
+            .dailyPrayerTurnoutMult
+        : 1.0;
+      rawOldMuslimGrowth += (eff.oldMuslimCapacity / 28) * oldMult * (eff.footTrafficMult ?? 1.0) * reachMult;
     }
 
     // Dawah-capable New Muslim conversion driver (strictly Dawah-capable buildings)
@@ -1030,7 +1161,13 @@ export function computeDailyRates(scene, simState, clockState) {
           masjidAuraMult = Math.max(masjidAuraMult, 1 + aura.bonus);
         }
       }
-      rawDawahUnits += baseConversionPower * eff.dawahMult * masjidAuraMult * dawahSeasonalMult * trustBoost;
+      rawDawahUnits +=
+        baseConversionPower *
+        eff.dawahMult *
+        (eff.footTrafficMult ?? 1.0) *
+        masjidAuraMult *
+        dawahSeasonalMult *
+        trustBoost;
     }
   }
 
@@ -1119,7 +1256,9 @@ export function computeDailyRates(scene, simState, clockState) {
     dailyNetWaqf,
     dailyNetAmanah,
     monthlyHadiyaTotal,
+    monthlyRentTotal,
     pendingHadiyaArrearsTotal,
+    mahallaMuslimPercent: computeMahallaMuslimPercent(simState),
     maxUnpaidHadiyaDays,
     dailyPopularity,
     dailyTrustDelta,
@@ -1145,6 +1284,103 @@ export function computeDailyRates(scene, simState, clockState) {
       hadiyaProlongedArrears,
     },
   };
+}
+
+export function triggerEidCelebration(
+  scene,
+  simState,
+  clockState,
+  { eidType = null, overrideMuslimPercent = null } = {}
+) {
+  if (!simState) return null;
+  const resolvedType =
+    eidType || getEidType(clockState) || 'eid_al_fitr';
+  const computedPct = computeMahallaMuslimPercent(simState);
+  const muslimPercent = Number.isFinite(Number(overrideMuslimPercent))
+    ? clamp(Number(overrideMuslimPercent), 0, 100)
+    : computedPct;
+  const tier = muslimPercent >= MAHALLA_EID_MUSLIM_PCT_THRESHOLD ? 2 : 1;
+
+  const activeMosques = (scene?.structures || []).filter(
+    (s) =>
+      s.isPlayer &&
+      !s.isConstructing &&
+      !s.isPaused &&
+      (s.constructionDaysLeft ?? s.constructionDaysRemaining ?? 0) <= 0 &&
+      isPrayerSpaceId(s.defId || s.spriteKey)
+  );
+  const rates = computeDailyRates(scene, simState, clockState);
+  const baseSadaqahGift =
+    activeMosques.length > 0
+      ? 125 + activeMosques.length * 85 + (rates.dailySadaqah || 0) * 1.35
+      : 90;
+  const sadaqahBonus = round2(baseSadaqahGift * (tier === 2 ? 1.45 : 1.0));
+  const trustBoost = tier === 2 ? 4.8 : 2.2;
+
+  simState.amanahPool = round2((simState.amanahPool || 0) + sadaqahBonus);
+  settlePendingHadiyaArrears(scene, simState);
+
+  const clearedFatigue = (simState.donationFatigueDays || 0) > 0;
+  simState.donationFatigueDays = 0;
+
+  if (simState.districtTrust) {
+    for (const dKey of DISTRICT_TYPES) {
+      const cur = simState.districtTrust[dKey] ?? simState.cityTrust ?? 28;
+      simState.districtTrust[dKey] = Math.round(clamp(cur + trustBoost, 0, 100) * 10) / 10;
+    }
+  }
+  simState.cityTrust = Math.round(clamp((simState.cityTrust || 0) + trustBoost, 0, 100) * 10) / 10;
+
+  simState.activeEidCelebration = {
+    active: true,
+    type: resolvedType === 'eid_al_adha' ? 'eid_al_adha' : 'eid_al_fitr',
+    tier,
+    muslimPercent: Math.round(muslimPercent * 10) / 10,
+    sadaqahBonus,
+    sadaqahBoost: sadaqahBonus,
+    trustBoost,
+    trustBump: trustBoost,
+    clearedFatigue,
+    daysRemaining: 1.0,
+    leadMosqueId: activeMosques[0]?.id || null,
+  };
+  return simState.activeEidCelebration;
+}
+
+export function pruneResolvedAdvisorAlerts(scene, simState, clockState = null) {
+  if (!simState || !Array.isArray(simState.advisorQueue) || simState.advisorQueue.length === 0) {
+    return false;
+  }
+  const rates =
+    simState.rates || (scene ? computeDailyRates(scene, simState, clockState) : null);
+  const f = rates?.diagnosticFlags || {};
+  const beforeLen = simState.advisorQueue.length;
+
+  simState.advisorQueue = simState.advisorQueue.filter((entry) => {
+    if (!entry || !entry.key) return false;
+    switch (entry.key) {
+      case 'pulse.weatherRelief':
+        return Boolean(simState.activeSeasonalEvent);
+      case 'pulse.lowTrustDawah':
+        return Boolean(f.lowTrustResistance);
+      case 'pulse.noiseSuburbs':
+        return Boolean(f.noiseSuburbs);
+      case 'pulse.riyaWarning':
+        return Boolean(f.riyaWarning);
+      case 'pulse.overcrowdedMasjid':
+        return Boolean(f.overcrowdedMasjid);
+      case 'pulse.needsNewMuslimHub':
+        return Boolean(f.needsNewMuslimHub);
+      case 'pulse.lowFunds':
+        return !simState.unlimitedFunds && (simState.funds ?? 0) < 800;
+      case 'pulse.ramadanSoon':
+        return clockState ? clockState.month === 8 && clockState.day >= 5 : true;
+      default:
+        return true;
+    }
+  });
+
+  return simState.advisorQueue.length !== beforeLen;
 }
 
 export class SimulationEngine {
@@ -1220,13 +1456,39 @@ export class SimulationEngine {
   }
 
   /**
+   * Trigger Two-Level Eid Celebration (1st Shawwal — Eid al-Fitr or 10th Dhul-Hijjah — Eid al-Adha):
+   *  - Tier 1 (Standard Eid, any Muslim %): Festive banner, masjid lantern glow, Eid Sadaqah -> amanahPool,
+   *    modest Trust bump, and immediate clearing of Donation Fatigue.
+   *  - Tier 2 (Mahalla-Wide Eid, Muslim % >= 80%): Warm golden-amber ambient map tint, lit neighborhood windows,
+   *    object-pooled golden light motes (disabled on Low graphics), and larger community unity/Trust boost.
+   */
+  triggerEidCelebration(scene, clockState, options = {}) {
+    return triggerEidCelebration(scene, this.state, clockState, options);
+  }
+
+  /**
+   * Immediately prune weather & diagnostic Community Pulse alerts whose underlying condition has resolved.
+   */
+  pruneResolvedAlerts(scene, clockState) {
+    return pruneResolvedAdvisorAlerts(scene, this.state, clockState);
+  }
+
+  /**
    * Process one half-day (Morning->Night or Night->Morning) simulation step.
    */
   processHalfDayTick(scene, clockState, transition = null) {
     const dtDays = 0.5;
 
     // 1. Advance scaled construction & temporary event expiration timers
-    const timerEvents = advanceBuildingTimers(scene, dtDays);
+    // (Skipped here when continuous per-frame `advanceBuildingTimersSeconds` is active in live render loop!)
+    const timerEvents = scene?._continuousBuildTimersActive
+      ? {
+          completedConstructions: [],
+          expiredEvents: [],
+          completedCityConstructions: [],
+          startedCityDevelopments: [],
+        }
+      : advanceBuildingTimers(scene, dtDays);
     for (const ev of timerEvents.expiredEvents || []) {
       const defId = ev.defId || ev.spriteKey;
       this.state.completedEventsByType[defId] = (this.state.completedEventsByType[defId] || 0) + 1;
@@ -1288,10 +1550,25 @@ export class SimulationEngine {
       }
     }
 
-    // 2e. Monthly Staff Hadiya Payday (once per Hijri month on Month Day 1 rollover)
+    // 2e. Monthly Staff Hadiya + Leased Musalla Rent Payday (once per Hijri month on Month Day 1 rollover)
     let monthlyHadiyaReport = null;
     if (transition?.type === 'night_to_morning' && clockState?.day === 1) {
       monthlyHadiyaReport = processMonthlyHadiyaPayday(scene, this.state);
+    }
+
+    // 2e-ii. Two-Level Eid Celebrations (1st Shawwal — Eid al-Fitr & 10th Dhul-Hijjah — Eid al-Adha)
+    let eidReport = null;
+    if (this.state.activeEidCelebration) {
+      this.state.activeEidCelebration.daysRemaining = round2(
+        Math.max(0, (this.state.activeEidCelebration.daysRemaining || 0) - dtDays)
+      );
+      if (this.state.activeEidCelebration.daysRemaining <= 0.001) {
+        this.state.activeEidCelebration = null;
+      }
+    }
+    const naturalEidType = transition?.type === 'night_to_morning' ? getEidType(clockState) : null;
+    if (naturalEidType) {
+      eidReport = this.triggerEidCelebration(scene, clockState, { eidType: naturalEidType });
     }
 
     // 2f. Advance active Community Sadaqah Upgrade Drives & Donation Fatigue timer
@@ -1491,8 +1768,9 @@ export class SimulationEngine {
       this.pushAdvisorEntry('pulse.ramadanSoon', dayStamp);
     }
 
-    // Recompute rates post-tick for crisp HUD projection
+    // Recompute rates post-tick for crisp HUD projection & live-clear resolved Community Pulse alerts
     this.state.rates = computeDailyRates(scene, this.state, clockState);
+    pruneResolvedAdvisorAlerts(scene, this.state, clockState);
 
     return {
       transition,
@@ -1502,6 +1780,7 @@ export class SimulationEngine {
       justUnlockedIkhlas100,
       startedSeasonalEvent,
       monthlyHadiyaReport,
+      eidReport,
       settledArrearsMosques: [
         ...(midSettle.settledMosques || []),
         ...(monthlyHadiyaReport?.settledMosques || []),

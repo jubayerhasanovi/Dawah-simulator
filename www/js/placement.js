@@ -18,9 +18,12 @@ import {
   DONATION_FATIGUE_DURATION_DAYS,
   FACING_DIRECTIONS,
   FRAME_INDEX,
+  FULL_DAY_DURATION_SEC,
   GRAND_MASJID_FULL_COST,
   GRAND_MASJID_IKHLAS_COST,
   HADIYA_TIERS,
+  isLeasedPrayerSpaceId,
+  isPermanentWaqfMasjidId,
   isPrayerSpaceId,
   LEASABLE_STOREFRONT_KEYS,
   MASJID_NAME_MAX_LEN,
@@ -50,8 +53,43 @@ let nextInstanceSeq = 1;
 export const PLACEMENT_MODES = Object.freeze({
   OPEN_LAND: 'open_land',
   RENT_PLOT: 'rent_plot',
+  EMPTY_RENT_LOT: 'empty_rent_lot',
   LEASE_STOREFRONT: 'lease_storefront',
 });
+
+export function isPermanentWaqfBuilding(target) {
+  if (!target) return false;
+  const defId = typeof target === 'string' ? target : (target.defId || target.id || target.spriteKey);
+  return isPermanentWaqfMasjidId(defId);
+}
+
+export function canDemolishOrVacateBuilding(building) {
+  if (!building || !building.isPlayer) return false;
+  if (isPermanentWaqfBuilding(building)) return false;
+  return true;
+}
+
+/**
+ * Soft Road Access check: returns true if any cardinal perimeter tile around the
+ * [gx..gx+size-1, gy..gy+size-1] footprint is a road, plaza, or sidewalk.
+ */
+export function hasSoftRoadAccess(scene, gx, gy, size = 1) {
+  if (!scene || !Array.isArray(scene.tiles)) return true;
+  const w = scene.width;
+  const h = scene.height;
+  const isAccessSurface = (x, y) => {
+    if (x < 0 || y < 0 || x >= w || y >= h) return false;
+    const t = scene.tiles[y]?.[x]?.terrain;
+    return t === 'road' || t === 'plaza' || t === 'sidewalk';
+  };
+  for (let i = 0; i < size; i++) {
+    if (isAccessSurface(gx + i, gy - 1)) return true;
+    if (isAccessSurface(gx + i, gy + size)) return true;
+    if (isAccessSurface(gx - 1, gy + i)) return true;
+    if (isAccessSurface(gx + size, gy + i)) return true;
+  }
+  return false;
+}
 
 export const SPEAKER_VOLUME_RADIUS = Object.freeze({
   low: 1,
@@ -202,6 +240,14 @@ function isTileVacantLotSprite(tile) {
   );
 }
 
+function isTileEmptyRentLot(tile) {
+  return Boolean(
+    tile &&
+      tile.slotType === 'empty_rent_lot' &&
+      (!tile.occupiedBy || tile.occupiedBy.spriteKey === 'vacant_lot')
+  );
+}
+
 function isTileLeasableCityStorefront(tile) {
   const occ = tile.occupiedBy;
   const daysLeft = occ ? (occ.constructionDaysLeft ?? occ.constructionDaysRemaining ?? 0) : 0;
@@ -299,6 +345,7 @@ export function validatePlacement(scene, def, gx, gy, options = {}) {
       isIkhlasDiscounted,
       reasonKey: null,
       warnings,
+      hasRoadAccess: hasSoftRoadAccess(scene, gx, gy, size),
     };
   }
 
@@ -308,7 +355,8 @@ export function validatePlacement(scene, def, gx, gy, options = {}) {
   }
 
   // Check obstructions (roads, water, or non-vacant occupied structures)
-  let allVacantLots = true;
+  let allPreparedLots = true;
+  let allEmptyRentLots = true;
   let hasEmptyLand = false;
 
   for (const tile of footprintTiles) {
@@ -318,10 +366,14 @@ export function validatePlacement(scene, def, gx, gy, options = {}) {
     if (tile.occupiedBy && tile.occupiedBy.spriteKey !== 'vacant_lot') {
       return makeFail('place.err.blocked');
     }
+    if (isTileEmptyRentLot(tile)) {
+      continue;
+    }
+    allEmptyRentLots = false;
     if (isTileVacantLotSprite(tile)) {
       continue;
     }
-    allVacantLots = false;
+    allPreparedLots = false;
     if (tile.terrain === 'empty_land' || tile.terrain === 'plaza' || tile.terrain === 'sidewalk') {
       hasEmptyLand = true;
     } else {
@@ -330,8 +382,10 @@ export function validatePlacement(scene, def, gx, gy, options = {}) {
   }
 
   let placementMode = null;
-  if (allVacantLots) {
-    if (!def.allowedTileTypes.includes('vacant_lot')) {
+  if (allEmptyRentLots) {
+    placementMode = PLACEMENT_MODES.EMPTY_RENT_LOT;
+  } else if (allPreparedLots) {
+    if (!def.allowedTileTypes.includes('vacant_lot') && !def.allowedTileTypes.includes('empty_rent_lot')) {
       return makeFail('place.err.blocked');
     }
     placementMode = PLACEMENT_MODES.RENT_PLOT;
@@ -349,10 +403,12 @@ export function validatePlacement(scene, def, gx, gy, options = {}) {
     return makeFail('place.err.insufficientFunds', { placementMode, dailyCost });
   }
 
+  const roadAccess = hasSoftRoadAccess(scene, gx, gy, size);
   const warnings = collectGuidedWarnings(scene, def, gx, gy, {
     speakerVolume,
     districtTrustMap,
     cityTrust,
+    hasRoadAccess: roadAccess,
   });
 
   return {
@@ -363,10 +419,11 @@ export function validatePlacement(scene, def, gx, gy, options = {}) {
     isIkhlasDiscounted,
     reasonKey: null,
     warnings,
+    hasRoadAccess: roadAccess,
   };
 }
 
-function collectGuidedWarnings(scene, def, gx, gy, { speakerVolume, districtTrustMap, cityTrust }) {
+function collectGuidedWarnings(scene, def, gx, gy, { speakerVolume, districtTrustMap, cityTrust, hasRoadAccess = true }) {
   const warnings = [];
   const size = def.size || 1;
   const centerTile = scene.tiles[gy]?.[gx];
@@ -404,6 +461,13 @@ function collectGuidedWarnings(scene, def, gx, gy, { speakerVolume, districtTrus
         params: null,
       });
     }
+  }
+
+  if (!hasRoadAccess) {
+    warnings.push({
+      key: 'place.warn.offRoad',
+      params: null,
+    });
   }
 
   return warnings;
@@ -554,6 +618,8 @@ export function placeBuilding(scene, def, gx, gy, options = {}) {
     constructionDaysTotal,
     constructionDaysLeft: constructionDaysTotal,
     constructionDaysRemaining: constructionDaysTotal,
+    totalBuildSeconds: constructionDaysTotal * FULL_DAY_DURATION_SEC,
+    remainingBuildSeconds: constructionDaysTotal * FULL_DAY_DURATION_SEC,
     frameIndex: constructionDaysTotal > 0 ? FRAME_INDEX.CONSTRUCTION : null,
     isPaused: false,
     upgradesPurchased: [],
@@ -593,19 +659,46 @@ export function placeBuilding(scene, def, gx, gy, options = {}) {
  * Remove a player building (demolish, end lease, or automatic temporary event pack-down)
  * and restore every underlying tile to its exact prior state.
  */
-export function removeBuilding(scene, buildingId) {
+export function removeBuilding(scene, buildingId, options = {}) {
   if (!scene || !scene.structures) return null;
   const idx = scene.structures.findIndex((s) => s.id === buildingId);
   if (idx === -1) return null;
 
   const building = scene.structures[idx];
+  if (options.enforceWaqfProtection && isPermanentWaqfBuilding(building)) {
+    return null;
+  }
+
   scene.structures.splice(idx, 1);
 
   if (scene.selectedStructure && scene.selectedStructure.id === buildingId) {
     scene.selectedStructure = null;
   }
 
+  const convertToEmptyRentLot = Boolean(options.convertToEmptyRentLot);
   const snaps = building.underlyingTiles || [];
+
+  if (convertToEmptyRentLot) {
+    const bgIdsToPurge = new Set();
+    for (const snap of snaps) {
+      if (snap.priorCityBuilding?.id) bgIdsToPurge.add(snap.priorCityBuilding.id);
+      if (snap.priorVacantLot?.id) bgIdsToPurge.add(snap.priorVacantLot.id);
+      const tile = scene.tiles[snap.gy]?.[snap.gx];
+      if (!tile) continue;
+      if (tile.terrain !== 'road' && tile.terrain !== 'water' && tile.terrain !== 'sea') {
+        tile.terrain = 'empty_land';
+      }
+      tile.slotType = 'empty_rent_lot';
+      tile.leasable = false;
+      tile.leasedBy = null;
+      tile.occupiedBy = null;
+    }
+    if (bgIdsToPurge.size > 0) {
+      scene.structures = scene.structures.filter((s) => !bgIdsToPurge.has(s.id));
+    }
+    return building;
+  }
+
   for (const snap of snaps) {
     const tile = scene.tiles[snap.gy]?.[snap.gx];
     if (!tile) continue;
@@ -634,6 +727,17 @@ export function removeBuilding(scene, buildingId) {
 }
 
 /**
+ * End lease / vacate a placed Corner Musalla into a dedicated prepared Empty Rent Lot (`empty_rent_lot`)
+ * rather than reverting to raw grass or prior terrain, ready to re-lease or construct a building later.
+ */
+export function endLeaseToEmptyRentLot(scene, buildingId) {
+  return removeBuilding(scene, buildingId, {
+    convertToEmptyRentLot: true,
+    enforceWaqfProtection: true,
+  });
+}
+
+/**
  * Advance scaled construction timers (player 1-10d + living city 2-9d),
  * temporary event expiration timers (starting only after setup finishes),
  * and background city_dev_lot organic development (every ~8-10 in-game days).
@@ -653,14 +757,29 @@ export function advanceBuildingTimers(scene, deltaDays) {
   const expiredEventIds = [];
   const startedCityDevelopments = [];
 
+  const deltaSeconds = deltaDays * FULL_DAY_DURATION_SEC;
+
+  const resolveRemainingSec = (b, fallbackDays) => {
+    if (
+      typeof b.remainingBuildSeconds === 'number' &&
+      Number.isFinite(b.remainingBuildSeconds) &&
+      Math.abs(b.remainingBuildSeconds - fallbackDays * FULL_DAY_DURATION_SEC) <= 0.25
+    ) {
+      return b.remainingBuildSeconds;
+    }
+    return fallbackDays * FULL_DAY_DURATION_SEC;
+  };
+
   for (const b of scene.structures) {
     if (!b.isPlayer) {
       const cityLeft = b.constructionDaysLeft ?? b.constructionDaysRemaining ?? 0;
-      if (b.isConstructing || cityLeft > 0) {
-        const nextLeft = cityLeft - deltaDays;
-        if (nextLeft <= 0) {
+      const citySecNow = resolveRemainingSec(b, cityLeft);
+      if (b.isConstructing || citySecNow > 0) {
+        const nextSec = citySecNow - deltaSeconds;
+        if (nextSec <= 0.001) {
           b.isConstructing = false;
           b.isConstructed = true;
+          b.remainingBuildSeconds = 0;
           b.constructionDaysLeft = 0;
           b.constructionDaysRemaining = 0;
           b.frameIndex = null;
@@ -668,7 +787,8 @@ export function advanceBuildingTimers(scene, deltaDays) {
         } else {
           b.isConstructing = true;
           b.isConstructed = false;
-          b.constructionDaysLeft = Math.round(nextLeft * 1000) / 1000;
+          b.remainingBuildSeconds = Math.round(nextSec * 1000) / 1000;
+          b.constructionDaysLeft = Math.round((b.remainingBuildSeconds / FULL_DAY_DURATION_SEC) * 1000) / 1000;
           b.constructionDaysRemaining = b.constructionDaysLeft;
         }
       }
@@ -676,12 +796,14 @@ export function advanceBuildingTimers(scene, deltaDays) {
     }
 
     const leftNow = b.constructionDaysLeft ?? b.constructionDaysRemaining ?? 0;
-    if (b.isConstructing || leftNow > 0) {
-      const nextLeft = leftNow - deltaDays;
-      if (nextLeft <= 0) {
-        const overflowDays = -nextLeft;
+    const secNow = resolveRemainingSec(b, leftNow);
+    if (b.isConstructing || secNow > 0) {
+      const nextSec = secNow - deltaSeconds;
+      if (nextSec <= 0.001) {
+        const overflowDays = Math.max(0, -nextSec / FULL_DAY_DURATION_SEC);
         b.isConstructing = false;
         b.isConstructed = true;
+        b.remainingBuildSeconds = 0;
         b.constructionDaysLeft = 0;
         b.constructionDaysRemaining = 0;
         b.frameIndex = null; // Follow strict busyMode/day-night frame rule
@@ -696,7 +818,8 @@ export function advanceBuildingTimers(scene, deltaDays) {
       } else {
         b.isConstructing = true;
         b.isConstructed = false;
-        b.constructionDaysLeft = Math.round(nextLeft * 1000) / 1000;
+        b.remainingBuildSeconds = Math.round(nextSec * 1000) / 1000;
+        b.constructionDaysLeft = Math.round((b.remainingBuildSeconds / FULL_DAY_DURATION_SEC) * 1000) / 1000;
         b.constructionDaysRemaining = b.constructionDaysLeft;
       }
       continue;
@@ -770,6 +893,8 @@ export function advanceBuildingTimers(scene, deltaDays) {
       constructionDaysTotal: buildDays,
       constructionDaysLeft: buildDays,
       constructionDaysRemaining: buildDays,
+      totalBuildSeconds: buildDays * FULL_DAY_DURATION_SEC,
+      remainingBuildSeconds: buildDays * FULL_DAY_DURATION_SEC,
       frameIndex: FRAME_INDEX.CONSTRUCTION,
     };
 
@@ -784,6 +909,31 @@ export function advanceBuildingTimers(scene, deltaDays) {
     completedCityConstructions,
     startedCityDevelopments,
   };
+}
+
+/**
+ * Continuous elapsed in-game seconds construction & event timer tick (fixes midnight skip bug).
+ * `scaledElapsedSec` is already scaled by `1x / 2x / 4x` simulation speed (`0` when paused `||`).
+ */
+export function advanceBuildingTimersSeconds(scene, scaledElapsedSec) {
+  if (!scene) {
+    return {
+      completedConstructions: [],
+      expiredEvents: [],
+      completedCityConstructions: [],
+      startedCityDevelopments: [],
+    };
+  }
+  scene._continuousBuildTimersActive = true;
+  if (!(scaledElapsedSec > 0)) {
+    return {
+      completedConstructions: [],
+      expiredEvents: [],
+      completedCityConstructions: [],
+      startedCityDevelopments: [],
+    };
+  }
+  return advanceBuildingTimers(scene, scaledElapsedSec / FULL_DAY_DURATION_SEC);
 }
 
 /**
@@ -858,9 +1008,13 @@ export function restorePlacedBuilding(scene, saved) {
   }
 
   const defaultDays = getBuildingConstructionDays(def);
-  const restoredDaysLeft = saved.constructionDaysLeft ?? saved.constructionDaysRemaining ?? 0;
-  const restoredConstructing = Boolean(saved.isConstructing || restoredDaysLeft > 0);
-  const restoredDaysTotal = saved.constructionDaysTotal ?? Math.max(defaultDays, restoredDaysLeft || defaultDays);
+  const restoredSeconds =
+    typeof saved.remainingBuildSeconds === 'number' && Number.isFinite(saved.remainingBuildSeconds)
+      ? Math.max(0, saved.remainingBuildSeconds)
+      : Math.max(0, (saved.constructionDaysLeft ?? saved.constructionDaysRemaining ?? 0) * FULL_DAY_DURATION_SEC);
+  const restoredDaysLeft = Math.round((restoredSeconds / FULL_DAY_DURATION_SEC) * 1000) / 1000;
+  const restoredConstructing = Boolean((saved.isConstructing && restoredSeconds > 0.001) || restoredSeconds > 0.001);
+  const restoredDaysTotal = saved.constructionDaysTotal ?? Math.max(defaultDays, Math.ceil(restoredDaysLeft) || defaultDays);
 
   const isPrayer = isPrayerSpaceId(def.id);
   const restoredInteriorVariant = isPrayer
@@ -891,6 +1045,8 @@ export function restorePlacedBuilding(scene, saved) {
     constructionDaysTotal: restoredDaysTotal,
     constructionDaysLeft: restoredConstructing ? restoredDaysLeft : 0,
     constructionDaysRemaining: restoredConstructing ? restoredDaysLeft : 0,
+    totalBuildSeconds: restoredDaysTotal * FULL_DAY_DURATION_SEC,
+    remainingBuildSeconds: restoredConstructing ? restoredSeconds : 0,
     frameIndex: restoredConstructing ? FRAME_INDEX.CONSTRUCTION : null,
     isPaused: Boolean(saved.isPaused),
     upgradesPurchased: Array.isArray(saved.upgradesPurchased) ? [...saved.upgradesPurchased] : [],
@@ -1246,6 +1402,8 @@ export function computeDemolishSalvage(building) {
     !building ||
     !building.isPlayer ||
     building.isTemporaryEvent ||
+    isPermanentWaqfBuilding(building) ||
+    isLeasedPrayerSpaceId(building.defId || building.spriteKey) ||
     building.placementMode === PLACEMENT_MODES.LEASE_STOREFRONT
   ) {
     return 0;
